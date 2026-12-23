@@ -9,7 +9,7 @@ truth_sql: |
   left join customers c on c.id = o.customer_id
   left join cities ci on ci.city = c.city and ci.region_id = c.region_id
   group by 1
-slayer_query: {"query": {"source_model": "orders", "dimensions": ["customers.cities.size_class"], "measures": [{"formula": "sum(amount)", "name": "revenue"}]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}], "dimensions": ["customers.cities.size_class"]}}
 naive_sql: |
   select ci.size_class, sum(o.amount) as revenue
   from orders o

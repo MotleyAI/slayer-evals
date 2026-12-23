@@ -1,14 +1,16 @@
 name: customers
-sql_table: customers
-columns:
-  - {name: id, type: number, primary_key: true}
-  - {name: name, type: string}
-  - {name: region_id, type: number}
-  - {name: city, type: string}
-  - {name: tier, type: string}
-  - {name: credit, type: number}
-  - {name: discount, type: number}
-  - {name: tags, type: ARRAY, element_type: TEXT}
-joins:
-  - {target_model: regions, join_pairs: [[region_id, id]], cardinality: many_to_one}
-  - {target_model: cities, join_pairs: [[city, city], [region_id, region_id]], cardinality: many_to_one}
+source: customers
+primary_key:
+- id
+fields:
+- {name: id, datatype: Float}
+- {name: name}
+- {name: region_id, datatype: Float}
+- {name: city}
+- {name: tier}
+- {name: credit, datatype: Float}
+- {name: discount, datatype: Float}
+- {name: tags, datatype: Array, element_type: String}
+relationships:
+- {to: regions, from_columns: [region_id], to_columns: [id], cardinality: many_to_one}
+- {to: cities, from_columns: [city, region_id], to_columns: [city, region_id], cardinality: many_to_one}

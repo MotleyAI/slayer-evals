@@ -43,6 +43,8 @@ class RunConfig(BaseModel):
     motley_seed_command: list[str] | None = None
     # The SLayer version the Motley backend runs; Motley trials record it.
     motley_slayer_version: str | None = None
+    # Whether the client's tool search is on (off: the full tool list is sent upfront).
+    tool_search: bool = True
 
 
 def select_tasks(tasks: list[Task], cfg: RunConfig) -> list[Task]:

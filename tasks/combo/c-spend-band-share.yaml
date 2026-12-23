@@ -9,5 +9,5 @@ truth_sql: |
        b as (select case when c.total > 2000 then 'high' else 'other' end as band, sum(o.amount) as revenue
              from orders o left join c on o.customer_id = c.customer_id group by 1)
   select band, revenue, revenue / sum(revenue) over () as share_of_total from b
-slayer_query: {"query": {"source_model": "orders", "dimensions": [{"expression": "iif(sum(amount, partition_by=customer_id) > 2000, 'high', 'other')", "name": "band"}], "measures": [{"formula": "sum(amount)", "name": "revenue"}, {"formula": "sum(amount) / sum(amount, partition_by=[])", "name": "share_of_total"}]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}, {"metric": "sum(orders.amount) / sum(orders.amount, partition_by=[])", "alias": "share_of_total"}], "dimensions": [{"field": "iif(sum(orders.amount, partition_by=orders.customer_id) > 2000, 'high', 'other')", "alias": "band"}]}}
 compare: {keys: [band], values: [revenue, share_of_total]}

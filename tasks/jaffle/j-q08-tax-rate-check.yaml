@@ -7,5 +7,5 @@ truth_sql: |
   select s.name as store, s.tax_rate as stated_rate, sum(o.tax_paid) * 1.0 / sum(o.subtotal) as collected_rate
   from orders o join stores s on s.id = o.store_id
   group by s.name, s.tax_rate
-slayer_query: {"query": {"source_model": "orders", "dimensions": ["stores.name", "stores.tax_rate"], "measures": [{"formula": "effective_tax_rate", "name": "collected_rate"}]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "orders.effective_tax_rate", "alias": "collected_rate"}], "dimensions": ["stores.name", "stores.tax_rate"]}}
 compare: {keys: [store], values: [stated_rate, collected_rate]}

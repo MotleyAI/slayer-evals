@@ -12,7 +12,7 @@ truth_sql: |
              group by 1)
   select c.region, c.customers, c.total_credit, coalesce(o.orders, 0) as orders
   from c left join o on o.region is not distinct from c.region
-slayer_query: {"query": {"source_model": "customers", "dimensions": ["regions.name"], "measures": [{"formula": "count(*)", "name": "customers"}, {"formula": "sum(credit)", "name": "total_credit"}, {"formula": "count(orders.id)", "name": "orders"}]}}
+slayer_query: {"query": {"population": "customers", "metrics": [{"metric": "count(customers.*)", "alias": "customers"}, {"metric": "sum(customers.credit)", "alias": "total_credit"}, {"metric": "count(orders.id)", "alias": "orders"}], "dimensions": ["regions.name"]}}
 naive_sql: |
   select r.name as region, count(distinct c.id) as customers, sum(c.credit) as total_credit, count(o.id) as orders
   from customers c

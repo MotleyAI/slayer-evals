@@ -776,7 +776,8 @@ def test_old_run_files_load():
     assert "measures" not in json.loads(line)
     assert TrialResult.model_validate_json(line).measures is None
     raw = json.loads((fixture / "metadata.json").read_text())
-    assert "tool_search" not in raw and "surfaces" not in raw
+    assert "tool_search" not in raw
+    assert "surfaces" not in raw
     md = RunMetadata.model_validate(raw)
     assert md.tool_search is True
     assert md.surfaces == []

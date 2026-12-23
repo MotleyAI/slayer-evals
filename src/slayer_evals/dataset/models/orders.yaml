@@ -1,12 +1,14 @@
 name: orders
-sql_table: orders
-columns:
-  - {name: id, type: number, primary_key: true}
-  - {name: customer_id, type: number}
-  - {name: amount, type: number}
-  - {name: status, type: string}
-  - {name: order_date, type: date}
-joins:
-  - {target_model: customers, join_pairs: [[customer_id, id]], cardinality: many_to_one}
-measures:
-  - {name: aov, formula: "sum(amount) / count(*)"}
+source: orders
+primary_key:
+- id
+fields:
+- {name: id, datatype: Float}
+- {name: customer_id, datatype: Float}
+- {name: amount, datatype: Float}
+- {name: status}
+- {name: order_date, datatype: Date}
+metrics:
+- {expression: sum(amount) / count(*), name: aov}
+relationships:
+- {to: customers, from_columns: [customer_id], to_columns: [id], cardinality: many_to_one}

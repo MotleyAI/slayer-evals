@@ -11,28 +11,14 @@ definition, so it fails in `sql+python` without running · (xfail): an expected 
 
 ## Headline
 
-| Suite | Profile | Trials | Correct | Single query | Passed |
-| --- | --- | --- | --- | --- | --- |
-| capability | `slayer` | 32 | 31 | 30 | 30 |
-| capability | `slayer+python` | 32 | 31 | 30 | 30 |
-| capability | `motley` | 31 | 30 | 27 | 27 |
-| capability | `motley+python` | 31 | 30 | 26 | 26 |
-| capability | `sql+python` | 33 (2 auto) | 29 | 25 | 25 |
-| combo | `slayer` | 15 | 15 | 14 | 14 |
-| combo | `slayer+python` | 15 | 15 | 13 | 13 |
-| combo | `motley` | 15 | 15 | 12 | 12 |
-| combo | `motley+python` | 15 | 15 | 10 | 10 |
-| combo | `sql+python` | 15 (1 auto) | 13 | 7 | 7 |
-| trap | `slayer` | 21 | 21 | 21 | 21 |
-| trap | `slayer+python` | 21 | 21 | 21 | 21 |
-| trap | `motley` | 21 | 21 | 19 | 19 |
-| trap | `motley+python` | 21 | 21 | 18 | 18 |
-| trap | `sql+python` | 21 | 21 | 20 | 20 |
-| jaffle | `slayer` | 24 | 23 | 19 | 18 |
-| jaffle | `slayer+python` | 24 | 22 | 17 | 16 |
-| jaffle | `motley` | 24 | 23 | 14 | 14 |
-| jaffle | `motley+python` | 24 | 23 | 12 | 12 |
-| jaffle | `sql+python` | 24 | 23 | 17 | 17 |
+Each cell is *correct / single query / both*:
+
+| Suite | Trials | `slayer` | `slayer+python` | `motley` | `motley+python` | `sql+python` |
+| --- | --- | --- | --- | --- | --- | --- |
+| capability | — | 31 / 30 / 30 of 32 | 31 / 30 / 30 of 32 | 30 / 27 / 27 of 31 | 30 / 26 / 26 of 31 | 29 / 25 / 25 of 33 (2 auto) |
+| combo | 15 | 15 / 14 / 14 | 15 / 13 / 13 | 15 / 12 / 12 | 15 / 10 / 10 | 13 / 7 / 7 (1 auto) |
+| trap | 21 | 21 / 21 / 21 | 21 / 21 / 21 | 21 / 19 / 19 | 21 / 18 / 18 | 21 / 20 / 20 |
+| jaffle | 24 | 23 / 19 / 18 | 22 / 17 / 16 | 23 / 14 / 14 | 23 / 12 / 12 | 23 / 17 / 17 |
 
 Expected failures are left out: `q20-last-three-months` in every profile, `q9-credit-by-status` in the Motley
 profiles and `q27-tag-count-groups` in the four SLayer-backed profiles. **Correct** is the comparison across profiles;

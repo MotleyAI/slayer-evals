@@ -76,8 +76,9 @@ def test_now_from_yaml_text(tmp_path: Path):
 
 @pytest.mark.parametrize("now", ["mid-January", "2026-02-30"])
 def test_malformed_now_rejected(tmp_path: Path, now: Any):
+    path = write_task(tmp_path, _doc(now=now), name="bad")
     with pytest.raises(TaskFormatError) as exc:
-        load_task(write_task(tmp_path, _doc(now=now), name="bad"))
+        load_task(path)
     assert "bad" in str(exc.value)
     assert "now" in str(exc.value)
 

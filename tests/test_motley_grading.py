@@ -26,7 +26,7 @@ QUERY = {
     "measures": [{"formula": "sum(amount, partition_by=region)", "name": "region_total"}],
 }
 PLAIN = {"source_model": "orders", "measures": [{"formula": "sum(amount)", "name": "v"}]}
-BARE_ERROR = "TimeDimensionColumnError: A time dimension must reference a raw date column; 'month' is already bucketed."
+BARE_ERROR = "TimeDimensionFieldError: A time dimension must reference a raw date column; 'month' is already bucketed."
 SEMANTIC_TOOLS = ("query", "inspect", "search", "create_model", "edit_model", "delete", "save_memory", "switch_branch")
 
 
@@ -58,7 +58,7 @@ def error_task():
         id="q18-bucketed",
         covers=["Q18"],
         compare={},
-        expect={"error": "TimeDimensionColumnError", "message_any": ["already bucketed"]},
+        expect={"error": "TimeDimensionFieldError", "message_any": ["already bucketed"]},
     )
 
 
@@ -82,7 +82,7 @@ def test_motley_refusal_without_the_error_passes():
 
 
 def test_labelled_error_text_is_not_the_expected_class():
-    failed = error_call("query", {"query": PLAIN}, "Invalid arguments: TimeDimensionColumnError: month")
+    failed = error_call("query", {"query": PLAIN}, "Invalid arguments: TimeDimensionFieldError: month")
     sub = submission_of(Table(columns=["day", "rev"], rows=[["2025-01-01", 1.0]]), message="Month is already bucketed.")
     v = grade(error_task(), EMPTY, sub, trace_of(failed, profile="motley"))
     assert not v.correct

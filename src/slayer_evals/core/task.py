@@ -1,5 +1,6 @@
 """Task schema: prompt, covered rows and pitfalls, truth and reference queries, comparison rules, expectations."""
 
+import datetime as dt
 from typing import Annotated, Any, Literal, get_args
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -111,6 +112,8 @@ class Task(Strict):
     expect: Literal["match"] | Expectation = "match"
     naive_sql: str | list[str] | None = None
     uses_saved: list[str] = Field(default_factory=list)
+    # Today's date for a relative-date task: SLayer's clock and the date stated to the agent.
+    now: dt.date | None = None
     xfail: XFail | None = None
 
     @field_validator("covers")
@@ -146,6 +149,11 @@ class Task(Strict):
         if (self.suite == "trap") != bool(self.naive_sql):
             raise ValueError("naive_sql is required on a trap task and forbidden on any other")
         return self
+
+    @property
+    def agent_prompt(self) -> str:
+        """The prompt as the agent sees it: led by today's date when the task pins one."""
+        return self.prompt if self.now is None else f"Today is {self.now:%A, %-d %B %Y}. {self.prompt}"
 
     @property
     def rows(self) -> list[str]:

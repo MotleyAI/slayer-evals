@@ -84,7 +84,7 @@ the SLayer error underneath every tool-error wrapper. A reference query whose re
 `deprecated_input` warning MUST fail its proof, naming the task. Every `naive_sql` statement SHALL run on the built
 database, return a table whose columns resolve against the truth's, and MUST NOT match the truth. For every covered row
 that has DSL markers (for example Q2 and Q3 `partition_by`, Q4 `time_shift`, `cumsum` or `change`, Q11 `window=`, Q14
-`rank(`, Q16 `extensions`, Q27 `contains`, `.value`, `length(` or `collect(`), the `slayer_query` MUST contain one of
+`rank(`, Q16 `extensions` or `iif(`, Q27 `contains`, `.value`, `length(` or `collect(`), the `slayer_query` MUST contain one of
 that row's markers. Every `uses_saved` entry MUST name a saved definition in the task's store template.
 
 #### Scenario: Reference query answers the task

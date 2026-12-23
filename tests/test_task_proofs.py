@@ -316,13 +316,19 @@ def test_markers_found_anywhere_in_the_query():
     assert missing_markers(make_task(id="t", covers=["Q14", "Q8"], slayer_query={"query": query})) == []
 
 
-def test_inline_extension_is_the_q16_marker():
+def test_inline_extension_or_computed_field_is_the_q16_marker():
     extended = {
         "population": "orders",
         "extensions": [{"dataset": "orders", "metrics": [{"name": "big", "expression": "sum(orders.amount)"}]}],
         "metrics": [{"metric": "big", "alias": "v"}],
     }
     assert missing_markers(make_task(id="ext", covers=["Q16"], slayer_query={"query": extended})) == []
+    computed = {
+        "population": "orders",
+        "dimensions": [{"field": "iif(orders.amount > 100, 'big', 'small')", "alias": "size"}],
+        "metrics": [{"metric": "count(orders.*)", "alias": "n"}],
+    }
+    assert missing_markers(make_task(id="computed", covers=["Q16"], slayer_query={"query": computed})) == []
     legacy = {"source_model": {"source_name": "orders", "columns": []}, "measures": ["count(*)"]}
     assert missing_markers(make_task(id="legacy", covers=["Q16"], slayer_query={"query": legacy})) == ["Q16"]
 

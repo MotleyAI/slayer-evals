@@ -7,5 +7,5 @@ prompt: >-
 truth_sql: |
   select city, count(*) as orders from orders_flat where city is not null
   group by region, city order by sum(amount) desc limit 3
-slayer_query: {"query": {"source_model": "orders_flat", "dimensions": ["region", "city"], "measures": [{"formula": "count(*)", "name": "orders"}], "filters": ["city is not null"], "order": [{"column": "sum(amount)", "direction": "desc"}], "limit": 3}}
+slayer_query: {"query": {"population": "orders_flat", "metrics": [{"metric": "count(orders_flat.*)", "alias": "orders"}], "dimensions": ["orders_flat.region", "orders_flat.city"], "filters": ["orders_flat.city is not null"], "order": [{"field": "sum(orders_flat.amount)", "direction": "desc", "raw_expression": "sum(orders_flat.amount)"}], "limit": 3}}
 compare: {keys: [city], values: [orders], ordered: true}

@@ -1,6 +1,7 @@
-"""Informational trace flags: Python used, raw SQL, model edits, query errors, several queries."""
+"""Informational trace flags: Python used, raw SQL, SLayer SQL, dataset edits, query errors, several queries."""
 
 import json
+import re
 from typing import Any
 
 from slayer_evals.core import PROFILE_SPECS, Profile, ToolCall, TraceFlags
@@ -21,8 +22,15 @@ MOTLEY_DATA_TOOLS = (
     "switch_branch",
 )
 QUERY_TOOLS = ("query", SQL_TOOL)
-MODEL_TOOLS = ("create_model", "edit_model")
+# SLayer 2.x dataset edits, then their pre-2.0 names.
+MODEL_TOOLS = ("create_dataset", "edit_dataset", "create_model", "edit_model")
 _SQL_LIST_KEYS = ("add_filters", "filters")
+# Each spelling of a dataset's fields, a field's SQL and an aggregation's SQL: 2.x first, then pre-2.0.
+_FIELD_KEYS = ("fields", "columns")
+_FIELD_SQL_KEYS = ("expression", "filter", "sql")
+_AGGREGATION_SQL_KEYS = ("expression", "formula")
+# A dataset `source` that is a statement rather than a table name.
+_SQL_SOURCE_RE = re.compile(r"[\s(]")
 
 
 def _decode(value: Any) -> Any:
@@ -37,28 +45,39 @@ def _decode(value: Any) -> Any:
 
 def _items(value: Any) -> list[Any]:
     value = _decode(value)
-    return value if isinstance(value, list) else [] if value is None else [value]
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def _text(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _any_text(part: Any, keys: tuple[str, ...]) -> bool:
+    return isinstance(part, dict) and any(_text(part.get(k)) for k in keys)
 
 
 def _model_has_sql(model: dict[str, Any]) -> bool:
-    """A model-shaped dict (tool args or an inline `source_model`) with any SQL-bearing field."""
-    if isinstance(model.get("sql"), str) and model["sql"].strip():
+    """A dataset-shaped dict (tool args, an inline population or `source_model`, an extension) carrying SQL."""
+    source = model.get("source")
+    if _text(model.get("sql")) or (isinstance(source, str) and _SQL_SOURCE_RE.search(source.strip())):
         return True
-    for col in _items(model.get("columns")):
-        if isinstance(col, dict) and any(isinstance(col.get(k), str) and col[k].strip() for k in ("sql", "filter")):
-            return True
-    for agg in _items(model.get("aggregations")):
-        if isinstance(agg, dict) and isinstance(agg.get("formula"), str) and agg["formula"].strip():
-            return True
-    return any(isinstance(f, str) and f.strip() for key in _SQL_LIST_KEYS for f in _items(model.get(key)))
+    if any(_any_text(f, _FIELD_SQL_KEYS) for key in _FIELD_KEYS for f in _items(model.get(key))):
+        return True
+    if any(_any_text(a, _AGGREGATION_SQL_KEYS) for a in _items(model.get("aggregations"))):
+        return True
+    return any(_text(f) for key in _SQL_LIST_KEYS for f in _items(model.get(key)))
+
+
+def _stage_has_sql(stage: dict[str, Any]) -> bool:
+    inline = [_decode(stage.get(k)) for k in ("population", "source_model")]
+    extensions = [e for e in _items(stage.get("extensions")) if isinstance(e, dict)]
+    return any(isinstance(d, dict) and _model_has_sql(d) for d in [*inline, *extensions])
 
 
 def _query_has_sql(query: Any) -> bool:
-    return any(
-        isinstance(source := _decode(stage.get("source_model")), dict) and _model_has_sql(source)
-        for stage in _items(query)
-        if isinstance(stage, dict)
-    )
+    return any(_stage_has_sql(stage) for stage in _items(query) if isinstance(stage, dict))
 
 
 def _has_sql(call: ToolCall) -> bool:
@@ -73,7 +92,12 @@ def _has_sql(call: ToolCall) -> bool:
     return call.tool == "query" and _query_has_sql(call.args.get("query"))
 
 
-def _is_data_tool(tool: str, profile: Profile) -> bool:
+def _is_slayer_sql(call: ToolCall) -> bool:
+    """A SLayer `query` given a top-level SLayer SQL statement."""
+    return call.tool == "query" and _text(call.args.get("sql"))
+
+
+def is_data_tool(tool: str, profile: Profile) -> bool:
     """Whether an error from `tool` counts as a query error in `profile`."""
     surface = PROFILE_SPECS[profile].surface
     if surface == "motley":
@@ -88,7 +112,8 @@ def trace_flags(calls: list[ToolCall], profile: Profile = "slayer") -> TraceFlag
     return TraceFlags(
         used_python=any(c.tool == PYTHON_TOOL for c in calls),
         raw_sql=any(_has_sql(c) for c in data),
+        slayer_sql=any(_is_slayer_sql(c) for c in data),
         edited_models=any(c.tool in MODEL_TOOLS for c in data),
-        query_errors=any(c.is_error and _is_data_tool(c.tool, profile) for c in calls),
+        query_errors=any(c.is_error and is_data_tool(c.tool, profile) for c in calls),
         several_queries=sum(c.tool in QUERY_TOOLS for c in data) > 1,
     )

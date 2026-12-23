@@ -9,5 +9,5 @@ truth_sql: |
     where o.ordered_at >= '2025-01-01' and o.ordered_at < '2026-01-01' group by 1, 2)
   select s.name as store, count(*) as customers, median(n) as median_orders
   from c join stores s on s.id = c.store_id group by 1
-slayer_query: {"query": [{"name": "per_customer", "source_model": "orders", "dimensions": ["stores.name", "customer"], "measures": [{"formula": "count(*)", "name": "n"}], "filters": ["ordered_at >= '2025-01-01'", "ordered_at < '2026-01-01'"]}, {"source_model": "per_customer", "dimensions": ["stores__name"], "measures": [{"formula": "count(*)", "name": "customers"}, {"formula": "median(n)", "name": "median_orders"}]}]}
+slayer_query: {"query": [{"name": "per_customer", "population": "orders", "metrics": [{"metric": "count(orders.*)", "alias": "n"}], "dimensions": ["stores.name", "orders.customer"], "filters": ["orders.ordered_at >= '2025-01-01'", "orders.ordered_at < '2026-01-01'"]}, {"population": "per_customer", "metrics": [{"metric": "count(per_customer.*)", "alias": "customers"}, {"metric": "median(per_customer.n)", "alias": "median_orders"}], "dimensions": ["per_customer.stores__name"]}]}
 compare: {keys: [store], values: [customers, median_orders]}

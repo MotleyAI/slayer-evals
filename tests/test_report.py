@@ -446,7 +446,7 @@ MOTLEY_NOTE = (
     "Motley's `query` cannot run a saved query by name with `refine` yet (DEV-2260); "
     "saved-query tasks are answered with one inline query."
 )
-BARE_ERROR = "TimeDimensionColumnError: A time dimension must reference a raw date column; 'month' is already bucketed."
+BARE_ERROR = "TimeDimensionFieldError: A time dimension must reference a raw date column; 'month' is already bucketed."
 
 
 def _motley_result(profile: Profile, passed: bool) -> TrialResult:
@@ -454,7 +454,7 @@ def _motley_result(profile: Profile, passed: bool) -> TrialResult:
         correct=passed,
         single_query=passed,
         correct_reasons=["rows match" if passed else "message mentions none of ['bucketed']"],
-        single_query_reasons=["query #1 returns the answer" if passed else "no call returned TimeDimensionColumnError"],
+        single_query_reasons=["query #1 returns the answer" if passed else "no call returned TimeDimensionFieldError"],
     )
     return TrialResult(
         task_id="q18-a",
@@ -512,7 +512,7 @@ def test_failed_motley_call_digest_names_the_bare_error_class(motley_report: str
     entry = failures(motley_report).split("**q18-a**", 1)[1]
     assert "motley+python" in entry.split("\n", 1)[0]
     assert "`query`" in entry
-    assert "error TimeDimensionColumnError" in entry
+    assert "error TimeDimensionFieldError" in entry
 
 
 def test_run_without_motley_has_no_motley_rows_or_note(repeat_report: str):
@@ -981,7 +981,8 @@ def test_slayer_sql_flag_and_dataset_edits_columns(tmp_path: Path):
     (q1,) = [r for r in rows if r["Row"] == "Q1"]
     assert (q1["SLayer SQL"], q1["Dataset edits"]) == ("2", "1")
     (flags,) = [x for x in failures(report).splitlines() if "flags:" in x]
-    assert "SLayer SQL" in flags and "Dataset edits" in flags
+    assert "SLayer SQL" in flags
+    assert "Dataset edits" in flags
 
 
 def test_old_verdicts_read_no_slayer_sql(repeat_report: str):

@@ -5,7 +5,7 @@ prompt: >-
 truth_sql: |
   select count(*) as events, sum(amount) as total_amount from events
   where event_ts >= timestamp '2025-03-01' and event_ts < timestamp '2025-04-01'
-slayer_query: {"query": {"source_model": "events", "measures": [{"formula": "count(*)", "name": "events"}, {"formula": "sum(amount)", "name": "total_amount"}], "filters": ["event_ts in '2025-03'"]}}
+slayer_query: {"query": {"population": "events", "metrics": [{"metric": "count(events.*)", "alias": "events"}, {"metric": "sum(events.amount)", "alias": "total_amount"}], "filters": ["events.event_ts in '2025-03'"]}}
 naive_sql: |
   select count(*) as events, sum(amount) as total_amount from events
   where event_ts between '2025-03-01' and '2025-03-31'

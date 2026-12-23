@@ -6,7 +6,7 @@ truth_sql: |
   select tier, count(*) as customers from customers c
   where not exists (select 1 from returns r where r.customer_id = c.id)
   group by 1
-slayer_query: {"query": {"source_model": "customers", "dimensions": ["tier"], "measures": [{"formula": "count(*)", "name": "customers"}], "filters": ["returns.id is null"]}}
+slayer_query: {"query": {"population": "customers", "metrics": [{"metric": "count(customers.*)", "alias": "customers"}], "dimensions": ["customers.tier"], "filters": ["returns.id is null"]}}
 naive_sql: |
   select tier, count(*) as customers from customers
   where id not in (select customer_id from returns)

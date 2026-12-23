@@ -7,7 +7,7 @@ truth_sql: |
   select p.category, count(distinct i.order_id) as orders, (select count(*) from orders) as total_orders
   from order_items i join products p on p.id = i.product_id
   group by 1
-slayer_query: {"query": {"source_model": "order_items", "dimensions": ["products.category"], "measures": [{"formula": "count_distinct(order_id)", "name": "orders"}, {"formula": "count_distinct(order_id, partition_by=[])", "name": "total_orders"}]}}
+slayer_query: {"query": {"population": "order_items", "metrics": [{"metric": "count_distinct(order_items.order_id)", "alias": "orders"}, {"metric": "count_distinct(order_items.order_id, partition_by=[])", "alias": "total_orders"}], "dimensions": ["products.category"]}}
 naive_sql: |
   select p.category, count(distinct i.order_id) as orders, sum(count(distinct i.order_id)) over () as total_orders
   from order_items i join products p on p.id = i.product_id

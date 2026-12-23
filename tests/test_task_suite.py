@@ -248,7 +248,7 @@ def test_row_markers():
     assert {"time_shift", "cumsum", "change"} <= set(ROW_MARKERS["Q4"])
     assert "window=" in ROW_MARKERS["Q11"]
     assert "rank(" in ROW_MARKERS["Q14"]
-    assert ROW_MARKERS["Q16"] == ("extensions",)
+    assert ROW_MARKERS["Q16"] == ("extensions", "iif(")
     assert set(ROW_MARKERS["Q27"]) == {"contains", ".value", "length(", "collect("}
     assert not ROW_MARKERS.get("Q26")
     assert set(ROW_MARKERS) <= set(COVERED_ROWS)

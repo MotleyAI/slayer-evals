@@ -9,5 +9,5 @@ truth_sql: |
   select (case when rev < 1000 then 0 when rev < 2000 then 1000 when rev < 3000 then 2000 else 3000 end) as band,
          count(*) as customers
   from c group by 1
-slayer_query: {"query": [{"name": "per_customer", "source_model": "orders", "dimensions": ["customer_id"], "measures": [{"formula": "sum(amount)", "name": "rev"}], "filters": ["customer_id is not null"]}, {"source_model": "per_customer", "dimensions": [{"expression": "iif(rev < 1000, 0, iif(rev < 2000, 1000, iif(rev < 3000, 2000, 3000)))", "name": "band"}], "measures": [{"formula": "count(*)", "name": "customers"}]}]}
+slayer_query: {"query": [{"name": "per_customer", "population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "rev"}], "dimensions": ["orders.customer_id"], "filters": ["orders.customer_id is not null"]}, {"population": "per_customer", "metrics": [{"metric": "count(per_customer.*)", "alias": "customers"}], "dimensions": [{"field": "iif(per_customer.rev < 1000, 0, iif(per_customer.rev < 2000, 1000, iif(per_customer.rev < 3000, 2000, 3000)))", "alias": "band"}]}]}
 compare: {keys: [band], values: [customers]}

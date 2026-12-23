@@ -7,5 +7,5 @@ truth_sql: |
   from customers c, unnest(c.tags) as u(tag)
   where u.tag is not null
   group by 1
-slayer_query: {"query": {"source_model": "customers", "dimensions": ["tags.value"], "measures": [{"formula": "count(*)", "name": "customers"}], "to_many_handling": "associate"}}
+slayer_query: {"query": {"population": "customers", "metrics": [{"metric": "count(customers.*)", "alias": "customers"}], "dimensions": ["customers.tags.value"], "to_many_handling": "associate"}}
 compare: {keys: [tag], values: [customers]}

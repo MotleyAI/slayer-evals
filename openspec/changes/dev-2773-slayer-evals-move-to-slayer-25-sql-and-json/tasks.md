@@ -90,7 +90,7 @@
   - proofs on the pinned clock, with a host `SLAYER_NOW` unchanged afterwards;
   - the error kind read under the tool-error wrappers (`TimeDimensionFieldError`);
   - a `deprecated_input` warning fails the proof;
-  - the Q16 marker `extensions`;
+  - the Q16 markers `extensions` and `iif(`;
   - the date sentence passes the deny-list;
   - the Q20 relative-date task pins `now` and has no xfail;
   - the store build fails on a deprecated spelling;
@@ -105,23 +105,23 @@
 
 ## 2. SLayer 2.5 migration (pr-implement)
 
-- [ ] 2.1 mcp 2.x in production code:
+- [x] 2.1 mcp 2.x in production code:
   - `runner/run.py`: `httpx2`, the two-value `streamable_http_client`, `server_info`, and the `HTTPStatusError`/421
     hint;
   - `tasks/proofs.py`: the `ToolError` import, `call_tool(...).content`, `invalidate_engine` from
     `slayer.database.engine_factory`, the cause-chain error kind, no `_seed_help`, and the 2.x storage accessors.
 
   Verify: 1.1 and 1.10 (error kind) pass.
-- [ ] 2.2 Re-spell `dataset/models/*.yaml`, `dataset/jaffle_store/models/*.yaml` and the `query:` front matter of
+- [x] 2.2 Re-spell `dataset/models/*.yaml`, `dataset/jaffle_store/models/*.yaml` and the `query:` front matter of
   `jaffle_store/memories/*.md` to 2.x. Update `dataset/store.py`: `save_dataset`, no help seeding, and failing on
   deprecation warnings. Verify: the store tests pass, and `slayer-evals build` succeeds with no deprecation warning.
-- [ ] 2.3 Re-spell every `tasks/**/*.yaml` `slayer_query` to 2.x. Set `q18` to `TimeDimensionFieldError` (and the stale
-  literals in specs and tests). Change the Q16 marker to `extensions`.
+- [x] 2.3 Re-spell every `tasks/**/*.yaml` `slayer_query` to 2.x. Set `q18` to `TimeDimensionFieldError` (and the stale
+  literals in specs and tests). Change the Q16 markers to `extensions` and `iif(`.
   - A proof still failing for a 2.x behaviour change gets its reference query fixed.
   - If no single 2.5 query answers a task: STOP and raise it to the user as a gap, never xfail or narrow it.
 
   Verify: `tests/test_task_proofs.py` passes over the committed tasks, and `slayer-evals truth` is green.
-- [ ] 2.4 Clock pinning, ported by hand from `../dev-2065-clock-pinning.patch` without its several-queries hunks:
+- [x] 2.4 Clock pinning, ported by hand from `../dev-2065-clock-pinning.patch` without its several-queries hunks:
   - task `now` and `agent_prompt`;
   - the trial-environment date, and `SLAYER_NOW` built fresh in the server environment;
   - proofs per `now`;
@@ -129,42 +129,42 @@
   - `q20-last-three-months` with `now: 2026-01-15`, a relative `date_range` and no xfail.
 
   Then delete the patch file. Verify: the 1.3, 1.4 and 1.10 clock tests pass.
-- [ ] 2.5 `q27-tag-count-groups`: remove its xfail if its proof passes on 2.5; otherwise STOP and ask. Verify: the
+- [x] 2.5 `q27-tag-count-groups`: remove its xfail if its proof passes on 2.5; otherwise STOP and ask. Verify: the
   proof passes and the task has no xfail.
 
 ## 3. Profiles, probe, tool search, Motley guard (pr-implement)
 
-- [ ] 3.1 `ProfileSpec.server_args` and the nine profiles. One argv builder in `agents`, used by the session and the
+- [x] 3.1 `ProfileSpec.server_args` and the nine profiles. One argv builder in `agents`, used by the session and the
   probe. Verify: 1.4 passes.
-- [ ] 3.2 A probe per distinct argv: `initialize` + `list_tools`; abort on failure, naming the profiles and the stderr
+- [x] 3.2 A probe per distinct argv: `initialize` + `list_tools`; abort on failure, naming the profiles and the stderr
   tail; no `SLAYER_NOW`. `RunMetadata.surfaces` for SLayer (from the probe), bench (from the profile's tools) and
   Motley (from the warm-up `list_tools`). Verify: the 1.8 probe and surface tests pass.
-- [ ] 3.3 `--tool-search on|off` (default on) → `RunConfig`, `TrialEnv`, `ENABLE_TOOL_SEARCH` and
+- [x] 3.3 `--tool-search on|off` (default on) → `RunConfig`, `TrialEnv`, `ENABLE_TOOL_SEARCH` and
   `RunMetadata.tool_search`. Verify: the 1.4 and 1.8 tool-search tests pass.
-- [ ] 3.4 Motley guard: PEP 440 parse, refuse below 2.0 or an unparseable version, with a forward-pointer comment to
+- [x] 3.4 Motley guard: PEP 440 parse, refuse below 2.0 or an unparseable version, with a forward-pointer comment to
   the issue that moves the backend to SLayer 2.5. Verify: the 1.8 guard tests pass.
 
 ## 4. Measurements (pr-implement)
 
-- [ ] 4.1 `agents/trace.py` / `agents/claude.py`: `turn_usage`, `ToolCall.turn`, `result_tokens` (named an estimate)
+- [x] 4.1 `agents/trace.py` / `agents/claude.py`: `turn_usage`, `ToolCall.turn`, `result_tokens` (named an estimate)
   and `elapsed_s`, stamped while streaming. Verify: 1.5 passes.
-- [ ] 4.2 `grading/flags.py`: the 2.x raw-SQL detector (pre-2.0 spellings kept), `slayer_sql`, and `MODEL_TOOLS` as
+- [x] 4.2 `grading/flags.py`: the 2.x raw-SQL detector (pre-2.0 spellings kept), `slayer_sql`, and `MODEL_TOOLS` as
   `create_dataset`/`edit_dataset` (plus the pre-2.0 names). Verify: 1.6 passes.
-- [ ] 4.3 New `grading` measures (a pure function of task, truth, trace and verdict) → `TrialResult.measures`, written
+- [x] 4.3 New `grading` measures (a pure function of task, truth, trace and verdict) → `TrialResult.measures`, written
   by the runner. Verify: 1.7 passes and the 1.8 results-line test passes.
 
 ## 5. Report (pr-implement)
 
-- [ ] 5.1 Port the pivot from `a21be54` (`egor/wip-report-pivot-format`) onto `report/render.py`: c/s/b cells, the
+- [x] 5.1 Port the pivot from `a21be54` (`egor/wip-report-pivot-format`) onto `report/render.py`: c/s/b cells, the
   suite and pitfall pivots with an **all** row, the jaffle and xfail tables. Verify: the 1.9 pivot tests pass.
-- [ ] 5.2 The tokens pivot, the tool-search row, the served-surface table, the per-task measure columns, the
+- [x] 5.2 The tokens pivot, the tool-search row, the served-surface table, the per-task measure columns, the
   struggle-signals section, result tokens on the call lines, the "SLayer SQL" column and the "Dataset edits" label.
   Verify: 1.9 passes.
-- [ ] 5.3 Re-render `results/baseline/report.md` with the new renderer. Verify: `tests/test_baseline.py` passes.
+- [x] 5.3 Re-render `results/baseline/report.md` with the new renderer. Verify: `tests/test_baseline.py` passes.
 
 ## 6. Docs and gates (pr-implement)
 
-- [ ] 6.1 README:
+- [x] 6.1 README:
   - the 2.5 pin;
   - the profile table with the flavoured profiles (and that they run once SLayer has `--flavor`);
   - `--tool-search`;

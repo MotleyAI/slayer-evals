@@ -351,7 +351,8 @@ async def test_first_submission_wins(tmp_path: Path):
 
 def test_every_slayer_tool_offered(tmp_path: Path):
     names = json.loads((MCP_FIXTURES / "tool_names.json").read_text())
-    assert "datasets_summary" in names and "models_summary" not in names
+    assert "datasets_summary" in names
+    assert "models_summary" not in names
     for profile in SLAYER_PROFILES:
         _, opts = options(tmp_path / profile.replace("+", "_"), profile=profile)
         offered = {f"mcp__slayer__{n}" for n in names}

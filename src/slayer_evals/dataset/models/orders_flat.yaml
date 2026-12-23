@@ -1,13 +1,15 @@
 name: orders_flat
-sql_table: orders_flat
-columns:
-  - {name: id, type: number, primary_key: true}
-  - {name: customer_id, type: number}
-  - {name: amount, type: number}
-  - {name: status, type: string}
-  - {name: order_date, type: date}
-  - {name: region, type: string}
-  - {name: city, type: string}
-  - {name: tier, type: string}
-  - {name: credit, type: number}
-  - {name: discount, type: number}
+source: orders_flat
+primary_key:
+- id
+fields:
+- {name: id, datatype: Float}
+- {name: customer_id, datatype: Float}
+- {name: amount, datatype: Float}
+- {name: status}
+- {name: order_date, datatype: Date}
+- {name: region}
+- {name: city}
+- {name: tier}
+- {name: credit, datatype: Float}
+- {name: discount, datatype: Float}

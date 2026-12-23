@@ -58,7 +58,8 @@ def _listening(port: int) -> bool:
 
 @contextlib.contextmanager
 def fake_motley(tmp: Path, mode: str = "ok") -> Generator[FakeMotley]:
-    """Start the fake server in a subprocess on a free local port."""
+    """Start the fake server in a subprocess on a free local port, recording its requests under `tmp`."""
+    tmp.mkdir(parents=True, exist_ok=True)
     port = free_port()
     record = tmp / f"motley-requests-{port}.jsonl"
     proc = subprocess.Popen(

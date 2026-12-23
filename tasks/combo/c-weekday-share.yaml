@@ -8,5 +8,5 @@ truth_sql: |
          sum(amount) / sum(sum(amount)) over () as share_of_year
   from orders where order_date >= date '2025-01-01' and order_date < date '2026-01-01'
   group by 1
-slayer_query: {"query": {"source_model": "orders", "dimensions": [{"expression": "date_part('day_of_week', order_date)", "name": "day_of_week"}], "measures": [{"formula": "sum(amount)", "name": "revenue"}, {"formula": "sum(amount) / sum(amount, partition_by=[])", "name": "share_of_year"}], "filters": ["order_date in '2025'"]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}, {"metric": "sum(orders.amount) / sum(orders.amount, partition_by=[])", "alias": "share_of_year"}], "dimensions": [{"field": "date_part('day_of_week', orders.order_date)", "alias": "day_of_week"}], "filters": ["orders.order_date in '2025'"]}}
 compare: {keys: [day_of_week], values: [revenue, share_of_year]}

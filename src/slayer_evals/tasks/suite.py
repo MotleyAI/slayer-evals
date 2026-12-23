@@ -73,7 +73,7 @@ ROW_MARKERS: dict[str, tuple[str, ...]] = {
     "Q4": ("time_shift", "cumsum", "change"),
     "Q11": ("window=",),
     "Q14": ("rank(",),
-    "Q16": ("source_name",),
+    "Q16": ("extensions", "iif("),
     "Q17": ("aov",),
     "Q23": ("refine",),
     "Q24": ("rank(",),
@@ -126,7 +126,7 @@ def check_prompts(tasks: list[Task]) -> list[str]:
         f"task {t.id}: prompt names DSL keyword or pitfall hint {kw!r}"
         for t in tasks
         for kw, pattern in DENY_PATTERNS
-        if pattern.search(t.prompt)
+        if pattern.search(t.agent_prompt)
     ]
 
 

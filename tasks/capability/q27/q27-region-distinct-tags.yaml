@@ -8,5 +8,5 @@ truth_sql: |
          len(list_distinct(list_filter(flatten(list(coalesce(c.tags, []))), x -> x is not null))) as distinct_tags
   from customers c left join regions r on r.id = c.region_id
   group by 1
-slayer_query: {"query": {"source_model": "customers", "dimensions": ["regions.name"], "measures": [{"formula": "count_distinct(tags.value)", "name": "distinct_tags"}]}}
+slayer_query: {"query": {"population": "customers", "metrics": [{"metric": "count_distinct(customers.tags.value)", "alias": "distinct_tags"}], "dimensions": ["regions.name"]}}
 compare: {keys: [region], values: [distinct_tags]}
