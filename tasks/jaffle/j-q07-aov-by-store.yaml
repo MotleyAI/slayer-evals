@@ -7,5 +7,5 @@ truth_sql: |
   select s.name as store, sum(o.subtotal) / 100.0 / count(*) as aov
   from orders o join stores s on s.id = o.store_id
   group by s.name
-slayer_query: {"query": {"source_model": "orders", "dimensions": ["stores.name"], "measures": [{"formula": "net_sales / order_count", "name": "aov"}]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "orders.net_sales / orders.order_count", "alias": "aov"}], "dimensions": ["stores.name"]}}
 compare: {keys: [store], values: [aov]}

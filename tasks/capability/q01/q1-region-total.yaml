@@ -7,5 +7,5 @@ truth_sql: |
   select region, city, sum(amount) as revenue, sum(sum(amount)) over (partition by region) as region_total
   from orders_flat
   group by 1, 2
-slayer_query: {"query": {"source_model": "orders_flat", "dimensions": ["region", "city"], "measures": [{"formula": "sum(amount)", "name": "revenue"}, {"formula": "sum(amount, partition_by=region)", "name": "region_total"}]}}
+slayer_query: {"query": {"population": "orders_flat", "metrics": [{"metric": "sum(orders_flat.amount)", "alias": "revenue"}, {"metric": "sum(orders_flat.amount, partition_by=orders_flat.region)", "alias": "region_total"}], "dimensions": ["orders_flat.region", "orders_flat.city"]}}
 compare: {keys: [region, city], values: [revenue, region_total]}

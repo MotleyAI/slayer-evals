@@ -1,6 +1,7 @@
 """A scripted stand-in for `ClaudeSDKClient` and builders for SDK messages."""
 
 import asyncio
+import datetime as dt
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any, Self
@@ -79,6 +80,23 @@ class Hang:
     """Script step: never yield again."""
 
 
+class FakeClock:
+    """A monotonic clock the script advances."""
+
+    def __init__(self, start: float = 0.0):
+        self.t = start
+
+    def __call__(self) -> float:
+        return self.t
+
+
+class Advance:
+    """Script step: move the fake clock forward without yielding."""
+
+    def __init__(self, seconds: float):
+        self.seconds = seconds
+
+
 class Raise:
     def __init__(self, exc: BaseException):
         self.exc = exc
@@ -91,8 +109,12 @@ class FakeClient:
         script: list[Any],
         servers: list[str] | None = None,
         statuses: dict[str, str] | None = None,
+        clock: FakeClock | None = None,
+        connect_s: float = 0.0,
     ):
         self.options = options
+        self.clock = clock
+        self.connect_s = connect_s
         self.script = script
         self.servers = servers
         self.statuses = statuses or {}
@@ -110,6 +132,8 @@ class FakeClient:
 
     async def connect(self, prompt: Any = None) -> None:
         self.connected = True
+        if self.clock is not None:
+            self.clock.t += self.connect_s
         self.config_dir_seen = Path(self.options.env["CLAUDE_CONFIG_DIR"])
         assert self.config_dir_seen.is_dir()
 
@@ -132,6 +156,9 @@ class FakeClient:
                 servers = servers_of(self.options)
                 is_error, text = await call_sdk_tool(servers["bench"], step.name, step.args)
                 yield tool_result(step.tid, text, is_error=is_error)
+            elif isinstance(step, Advance):
+                assert self.clock is not None
+                self.clock.t += step.seconds
             elif isinstance(step, Hang):
                 await asyncio.sleep(3600)
             elif isinstance(step, Raise):
@@ -146,6 +173,8 @@ def make_input(
     timeout_s: float = 60.0,
     max_turns: int = 60,
     motley_url: str = MOTLEY_URL,
+    now: dt.date | None = None,
+    tool_search: bool = True,
 ) -> AgentInput:
     """A trial input; the Motley profiles also get a Motley URL and user id."""
     trial = tmp / "trial"
@@ -167,6 +196,8 @@ def make_input(
             max_turns=max_turns,
             timeout_s=timeout_s,
             transcript_path=trial / "transcript.jsonl",
+            now=now,
+            tool_search=tool_search,
             **motley,
         ),
     )

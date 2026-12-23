@@ -71,18 +71,6 @@ files = [
 nodejs-wheel-binaries = ">=20.13.1"
 
 [[package]]
-name = "certifi"
-version = "2026.7.22"
-description = "Python package for providing Mozilla's CA Bundle."
-optional = false
-python-versions = ">=3.7"
-groups = ["main"]
-files = [
-    {file = "certifi-2026.7.22-py3-none-any.whl", hash = "sha256:62f22742b58a1a33014a2b6b706588a8d7e2a88ae7bd1a6ebe8c992928483775"},
-    {file = "certifi-2026.7.22.tar.gz", hash = "sha256:741e2c3b351ddf169a738da9f2c048608ff7f2c5cc02f1ebc6b118bb090d5d55"},
-]
-
-[[package]]
 name = "cffi"
 version = "2.1.1"
 description = "Foreign Function Interface for Python calling C code."
@@ -444,6 +432,18 @@ standard = ["email-validator (>=2.0.0)", "fastapi-cli[standard] (>=0.0.32)", "fa
 standard-no-fastapi-cloud-cli = ["email-validator (>=2.0.0)", "fastapi-cli[standard-no-fastapi-cloud-cli] (>=0.0.32)", "httpx (>=0.23.0,<1.0.0)", "jinja2 (>=3.1.5)", "opentelemetry-exporter-otlp-proto-http (>=1.44.0)", "opentelemetry-sdk (>=1.44.0)", "pydantic-extra-types (>=2.0.0)", "pydantic-settings (>=2.0.0)", "python-multipart (>=0.0.18)", "uvicorn[standard] (>=0.12.0)"]
 
 [[package]]
+name = "graphql-core"
+version = "3.3.2"
+description = "GraphQL-core is a Python port of GraphQL.js, the JavaScript reference implementation for GraphQL."
+optional = false
+python-versions = ">=3.10"
+groups = ["main"]
+files = [
+    {file = "graphql_core-3.3.2-py3-none-any.whl", hash = "sha256:d83f49ee18d2db89fb575dab6ffefa8aa1bf5f60dff8a6781db6f63420041348"},
+    {file = "graphql_core-3.3.2.tar.gz", hash = "sha256:15d6eee7d4364fbc202833bc6bd0d504004d8ae7c0aaf620fa884d8e437622f2"},
+]
+
+[[package]]
 name = "greenlet"
 version = "3.5.6"
 description = "Lightweight in-process concurrent programming"
@@ -549,62 +549,67 @@ files = [
 ]
 
 [[package]]
-name = "httpcore"
-version = "1.0.9"
+name = "httpcore2"
+version = "2.18.1"
 description = "A minimal low-level HTTP client."
 optional = false
-python-versions = ">=3.8"
+python-versions = ">=3.11"
 groups = ["main"]
+markers = "sys_platform != \"emscripten\""
 files = [
-    {file = "httpcore-1.0.9-py3-none-any.whl", hash = "sha256:2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55"},
-    {file = "httpcore-1.0.9.tar.gz", hash = "sha256:6e34463af53fd2ab5d807f399a9b45ea31c3dfa2276f15a2c3f00afff6e176e8"},
+    {file = "httpcore2-2.18.1-py3-none-any.whl", hash = "sha256:7efa2a2bb6ee1c499859276252e65083b7ac434f9781a96c9a6d7178b9eec252"},
+    {file = "httpcore2-2.18.1.tar.gz", hash = "sha256:102fedc5041ea203b7776445c5a3a41566d8225b030a4bb33cd9c7486645cd5e"},
 ]
 
 [package.dependencies]
-certifi = "*"
 h11 = ">=0.16"
+truststore = ">=0.10"
 
 [package.extras]
-asyncio = ["anyio (>=4.0,<5.0)"]
+asyncio = ["anyio (>=4.5.0,<5.0)"]
 http2 = ["h2 (>=3,<5)"]
 socks = ["socksio (==1.*)"]
-trio = ["trio (>=0.22.0,<1.0)"]
+trio = ["trio (>=0.34.0,<1.0)"]
 
 [[package]]
-name = "httpx"
-version = "0.28.1"
+name = "httpx2"
+version = "2.18.1"
 description = "The next generation HTTP client."
 optional = false
-python-versions = ">=3.8"
+python-versions = ">=3.11"
 groups = ["main"]
 files = [
-    {file = "httpx-0.28.1-py3-none-any.whl", hash = "sha256:d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad"},
-    {file = "httpx-0.28.1.tar.gz", hash = "sha256:75e98c5f16b0f35b567856f597f06ff2270a374470a5c2392242528e3e3e42fc"},
+    {file = "httpx2-2.18.1-py3-none-any.whl", hash = "sha256:72412b3d2491b60287ed0d261b197e3b1b884212a2054925cc486a8f3d878372"},
+    {file = "httpx2-2.18.1.tar.gz", hash = "sha256:f88c9d269efd0b6ee4a8e646a58d2729e91deca8573c99b735de5c9623cb58d6"},
 ]
 
 [package.dependencies]
-anyio = "*"
-certifi = "*"
-httpcore = "==1.*"
-idna = "*"
+anyio = {version = ">=4.10", markers = "sys_platform != \"emscripten\""}
+httpcore2 = {version = "2.18.1", markers = "sys_platform != \"emscripten\""}
+httpx2-jsfetch = {version = "*", markers = "sys_platform == \"emscripten\" and python_version >= \"3.12\""}
+idna = ">=3.18"
+truststore = {version = ">=0.10", markers = "sys_platform != \"emscripten\""}
+typing-extensions = {version = ">=4.5.0", markers = "python_version < \"3.13\""}
 
 [package.extras]
-brotli = ["brotli ; platform_python_implementation == \"CPython\"", "brotlicffi ; platform_python_implementation != \"CPython\""]
-cli = ["click (==8.*)", "pygments (==2.*)", "rich (>=10,<14)"]
+brotli = ["brotli (>=1.2.0) ; platform_python_implementation == \"CPython\"", "brotlicffi (>=1.2.0.2) ; platform_python_implementation != \"CPython\""]
+cli = ["click (>=8.4.2)", "pygments (==2.*)", "rich (>=10,<16)"]
 http2 = ["h2 (>=3,<5)"]
 socks = ["socksio (==1.*)"]
-zstd = ["zstandard (>=0.18.0)"]
+ws = ["wsproto (>=1.2)"]
+zstd = ["backports-zstd (>=1.0.0) ; python_version <= \"3.13\""]
 
 [[package]]
-name = "httpx-sse"
-version = "0.4.3"
-description = "Consume Server-Sent Event (SSE) messages with HTTPX."
+name = "httpx2-jsfetch"
+version = "1.0"
+description = "httpx2 transports for Emscripten/Pyodide, backed by the JavaScript fetch API."
 optional = false
-python-versions = ">=3.9"
+python-versions = ">=3.12"
 groups = ["main"]
+markers = "sys_platform == \"emscripten\""
 files = [
-    {file = "httpx_sse-0.4.3-py3-none-any.whl", hash = "sha256:0ac1c9fe3c0afad2e0ebb25a934a59f4c7823b60792691f779fad2c5568830fc"},
-    {file = "httpx_sse-0.4.3.tar.gz", hash = "sha256:9b1ed0127459a66014aec3c56bebd93da3c1bc8bb6618c8082039a44889a755d"},
+    {file = "httpx2_jsfetch-1.0-py3-none-any.whl", hash = "sha256:cb916b707601e69a07721aabc8f3f6659be3a6893bc1ff5c6f9e02241df2da32"},
+    {file = "httpx2_jsfetch-1.0.tar.gz", hash = "sha256:70a0e3eabfef7cce5ad9c629f7d01ca05e418f586646f4ddf14782e4c1454c60"},
 ]
 
 [[package]]
@@ -717,45 +722,110 @@ testing = ["coverage", "pytest", "pytest-cov", "pytest-regressions", "pytest-tim
 
 [[package]]
 name = "mcp"
-version = "1.30.0"
+version = "2.3.0"
 description = "Model Context Protocol SDK"
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
+markers = "python_version >= \"3.15\""
 files = [
-    {file = "mcp-1.30.0-py3-none-any.whl", hash = "sha256:666edb5009503e1047c9d60346a756f94b261f05cc2625f23d41c728ffc484d0"},
-    {file = "mcp-1.30.0.tar.gz", hash = "sha256:445414625fce5c295faa505bb11bacece661ab6f4028d57c935db57820b7a3e4"},
+    {file = "mcp-2.3.0-py3-none-any.whl", hash = "sha256:dd0c44c089d16453e8ae31a3877a0054d7a2314caaa81f5e0541b9b1734b2377"},
+    {file = "mcp-2.3.0.tar.gz", hash = "sha256:8b147a50441cf059dc88c684e0aeed3687f0aa0f39c6cde7b90330effd2b34d8"},
 ]
 
 [package.dependencies]
-anyio = ">=4.5"
-httpx = ">=0.27.1,<1.0.0"
-httpx-sse = ">=0.4"
+anyio = {version = ">=4.10", markers = "python_version >= \"3.14\""}
+httpx2 = ">=2.10.0"
 jsonschema = ">=4.20.0"
-pydantic = [
-    {version = ">=2.11.0,<3.0.0", markers = "python_version < \"3.14\""},
-    {version = ">=2.12.0,<3.0.0", markers = "python_version >= \"3.14\""},
-]
-pydantic-settings = ">=2.5.2"
+mcp-types = "2.3.0"
+opentelemetry-api = ">=1.28.0"
+pydantic = ">=2.12.0"
 pyjwt = {version = ">=2.10.1", extras = ["crypto"]}
 python-multipart = ">=0.0.9"
-pywin32 = [
-    {version = ">=310", markers = "sys_platform == \"win32\" and python_version < \"3.14\""},
-    {version = ">=311", markers = "sys_platform == \"win32\" and python_version >= \"3.14\""},
-]
-sse-starlette = ">=1.6.1"
-starlette = [
-    {version = ">=0.27", markers = "python_version < \"3.14\""},
-    {version = ">=0.48.0", markers = "python_version >= \"3.14\""},
-]
-typing-extensions = ">=4.9.0"
+pywin32 = {version = ">=311", markers = "sys_platform == \"win32\""}
+sse-starlette = ">=3.0.0"
+starlette = {version = ">=0.48.0", markers = "python_version >= \"3.14\""}
+typing-extensions = ">=4.13.0"
 typing-inspection = ">=0.4.1"
 uvicorn = {version = ">=0.31.1", markers = "sys_platform != \"emscripten\""}
 
 [package.extras]
 cli = ["python-dotenv (>=1.0.0)", "typer (>=0.16.0)"]
 rich = ["rich (>=13.9.4)"]
-ws = ["websockets (>=15.0.1)"]
+
+[[package]]
+name = "mcp"
+version = "2.4.1"
+description = "Model Context Protocol SDK"
+optional = false
+python-versions = ">=3.11"
+groups = ["main"]
+markers = "python_version <= \"3.14\""
+files = [
+    {file = "mcp-2.4.1-py3-none-any.whl", hash = "sha256:172d0b4eca9ec477363d66482792d4f94fffed40d63983403bf4ed9d179f0681"},
+    {file = "mcp-2.4.1.tar.gz", hash = "sha256:9617ceb4193b1f6600c38749a71a5ec707fbc1201f8ae5bff2d951252eb5030d"},
+]
+
+[package.dependencies]
+anyio = [
+    {version = ">=4.9", markers = "python_version < \"3.14\""},
+    {version = ">=4.10", markers = "python_version >= \"3.14\""},
+]
+httpx2 = ">=2.10.0"
+jsonschema = ">=4.20.0"
+mcp-types = "2.4.1"
+opentelemetry-api = ">=1.28.0"
+pydantic = {version = ">=2.12.0", markers = "python_version < \"3.15\""}
+pyjwt = {version = ">=2.10.1", extras = ["crypto"]}
+python-multipart = ">=0.0.9"
+pywin32 = {version = ">=311", markers = "sys_platform == \"win32\" and python_version < \"3.15\""}
+sse-starlette = ">=3.0.0"
+starlette = [
+    {version = ">=0.27", markers = "python_version < \"3.14\""},
+    {version = ">=0.48.0", markers = "python_version >= \"3.14\""},
+]
+typing-extensions = ">=4.13.0"
+typing-inspection = ">=0.4.1"
+uvicorn = {version = ">=0.31.1", markers = "sys_platform != \"emscripten\""}
+
+[package.extras]
+cli = ["python-dotenv (>=1.0.0)", "typer (>=0.16.0)"]
+rich = ["rich (>=13.9.4)"]
+skills = ["pyyaml (>=6.0.2)"]
+
+[[package]]
+name = "mcp-types"
+version = "2.3.0"
+description = "Model Context Protocol wire types"
+optional = false
+python-versions = ">=3.10"
+groups = ["main"]
+markers = "python_version >= \"3.15\""
+files = [
+    {file = "mcp_types-2.3.0-py3-none-any.whl", hash = "sha256:968efdbdaedfab06adae40d378a34395f1090c5921d4be3c9cde283aaf76d91d"},
+    {file = "mcp_types-2.3.0.tar.gz", hash = "sha256:d1e46549edb35ee19a94940fcee6d1addd7e589ab7ea92dda83f5d84781fc362"},
+]
+
+[package.dependencies]
+pydantic = ">=2.12.0"
+typing-extensions = ">=4.13.0"
+
+[[package]]
+name = "mcp-types"
+version = "2.4.1"
+description = "Model Context Protocol wire types"
+optional = false
+python-versions = ">=3.11"
+groups = ["main"]
+markers = "python_version <= \"3.14\""
+files = [
+    {file = "mcp_types-2.4.1-py3-none-any.whl", hash = "sha256:7de6ba58ee5448a5609e7b78781c84bea90d6dbf624eaee0f62ff1adc8be8f3a"},
+    {file = "mcp_types-2.4.1.tar.gz", hash = "sha256:330e190ecf6bf41386cf101fd275545f68479887c2c44d622658d749b367295a"},
+]
+
+[package.dependencies]
+pydantic = {version = ">=2.12.0", markers = "python_version < \"3.15\""}
+typing-extensions = ">=4.13.0"
 
 [[package]]
 name = "mdurl"
@@ -771,45 +841,58 @@ files = [
 
 [[package]]
 name = "motley-slayer"
-version = "1.8.5"
-description = "A lightweight, agent-first semantic layer for AI agents"
+version = "2.5.0"
+description = "An expressive, embeddable semantic layer for AI agents and humans"
 optional = false
 python-versions = ">=3.11"
 groups = ["main"]
 files = [
-    {file = "motley_slayer-1.8.5-py3-none-any.whl", hash = "sha256:8f4057ded628efbd8358e850390a62127d7b15e3d89dd40730efbd6b144b7510"},
-    {file = "motley_slayer-1.8.5.tar.gz", hash = "sha256:a9666779615809e6b1871fb5205716e551c09dad7c889cbf209c6bbedde9d933"},
+    {file = "motley_slayer-2.5.0-py3-none-any.whl", hash = "sha256:98616bdab8489c336b031040a19de43b653e8913d3cb5edf1b01e12e9f17e8f2"},
+    {file = "motley_slayer-2.5.0.tar.gz", hash = "sha256:6f1fe650a0c7fa2f50cb996739d347166f9f0c3ed2d8481a20b2453420636d45"},
 ]
 
 [package.dependencies]
-duckdb = ">=1.1"
+duckdb = ">=1.1,<3.0"
 duckdb-engine = ">=0.13"
 esprima = ">=4.0"
 fastapi = ">=0.100"
+graphql-core = ">=3.2.6,<4"
 greenlet = ">=1"
-jafgen = ">=0.4.14,<0.5.0"
-mcp = ">=1.19,<2"
-pydantic = ">=2.0"
+jafgen = "0.4.14"
+jsonschema = ">=4.20"
+mcp = ">=2.3,<3"
+packaging = ">=22"
+pydantic = ">=2.12"
+pyparsing = ">=3.1"
 python-dateutil = ">=2.8"
 pyyaml = ">=6.0"
 rank-bm25 = ">=0.2.2"
-sqlalchemy = ">=2.0,<2.1"
-sqlglot = {version = ">=30.17", extras = ["c"]}
+ruamel-yaml = ">=0.19.1"
+sqlalchemy = ">=2.0.45,<2.1"
+sqlglot = {version = ">=30.17,<30.18", extras = ["c"]}
 tantivy = ">=0.26,<0.27"
-uvicorn = ">=0.20"
+typing-extensions = ">=4.5"
+uvicorn = ">=0.31.1"
 
 [package.extras]
 advanced-search = ["ladybug (>=0.1)", "litellm (>=1.50)", "numpy (>=1.24)"]
-all = ["aiomysql (>=0.2)", "asyncpg (>=0.27)", "clickhouse-sqlalchemy (>=0.3)", "dbt-core (>=1.7)", "httpx (>=0.24)", "ladybug (>=0.1)", "litellm (>=1.50)", "numpy (>=1.24)", "pandas (>=2.0)", "protobuf (>=6.31.1)", "psycopg2-binary (>=2.9)", "psycopg[binary] (>=3.1)", "pyarrow (>=18.0)", "pymysql (>=1.0)", "pyodbc (>=5.0)", "snowflake-connector-python (>=3.13)", "snowflake-sqlalchemy (>=1.7)", "sqlalchemy-bigquery (>=1.11) ; python_version < \"3.15\"", "trino (>=0.340)"]
-bigquery = ["sqlalchemy-bigquery (>=1.11) ; python_version < \"3.15\""]
+all = ["clickhouse-sqlalchemy (>=0.3)", "databricks-sdk (>=0.171)", "databricks-sqlalchemy (>=2.0.10)", "dbt-core (>=1.7)", "google-cloud-bigquery (>=3.31) ; python_version < \"3.15\"", "httpx (>=0.24)", "impyla (>=0.24)", "ladybug (>=0.1)", "litellm (>=1.50)", "numpy (>=1.24)", "opentelemetry-api (>=1.45)", "opentelemetry-exporter-otlp-proto-http (>=1.45)", "opentelemetry-sdk (>=1.45)", "oracledb (>=26.2)", "pandas (>=2.0)", "protobuf (>=6.31.1)", "psycopg[binary] (>=3.1)", "pyarrow (>=18.0)", "pyathena[sqlalchemy] (>=4.3)", "pyhive[presto] (>=0.7)", "pymysql (>=1.0)", "pyodbc (>=5.0)", "redshift-connector (>=2.2)", "requests (>=2.25)", "snowflake-connector-python (>=3.13)", "snowflake-sqlalchemy (>=1.7,<2.0)", "sqlalchemy-bigquery (>=1.11) ; python_version < \"3.15\"", "sqlalchemy-redshift (>=1.0.0)", "trino (>=0.340)"]
+athena = ["pyathena[sqlalchemy] (>=4.3)"]
+bigquery = ["google-cloud-bigquery (>=3.31) ; python_version < \"3.15\"", "sqlalchemy-bigquery (>=1.11) ; python_version < \"3.15\""]
 clickhouse = ["clickhouse-sqlalchemy (>=0.3)"]
 client = ["httpx (>=0.24)", "pandas (>=2.0)"]
+databricks = ["databricks-sdk (>=0.171)", "databricks-sqlalchemy (>=2.0.10)"]
 dbt = ["dbt-core (>=1.7)"]
 embedding-search = ["litellm (>=1.50)", "numpy (>=1.24)"]
 flight = ["protobuf (>=6.31.1)", "pyarrow (>=18.0)"]
-mysql = ["aiomysql (>=0.2)", "pymysql (>=1.0)"]
-postgres = ["asyncpg (>=0.27)", "psycopg2-binary (>=2.9)", "psycopg[binary] (>=3.1)"]
-snowflake = ["snowflake-connector-python (>=3.13)", "snowflake-sqlalchemy (>=1.7)"]
+mysql = ["pymysql (>=1.0)"]
+oracle = ["oracledb (>=26.2)"]
+otel = ["opentelemetry-api (>=1.45)", "opentelemetry-exporter-otlp-proto-http (>=1.45)", "opentelemetry-sdk (>=1.45)", "requests (>=2.25)"]
+postgres = ["psycopg[binary] (>=3.1)"]
+presto = ["pyhive[presto] (>=0.7)", "requests (>=2.25)"]
+redshift = ["redshift-connector (>=2.2)", "sqlalchemy-redshift (>=1.0.0)"]
+snowflake = ["snowflake-connector-python (>=3.13)", "snowflake-sqlalchemy (>=1.7,<2.0)"]
+spark = ["impyla (>=0.24)"]
 sqlserver = ["pyodbc (>=5.0)"]
 trino = ["trino (>=0.340)"]
 
@@ -925,14 +1008,14 @@ typing-extensions = ">=4.5.0"
 
 [[package]]
 name = "packaging"
-version = "26.3"
+version = "26.4"
 description = "Core utilities for Python packages"
 optional = false
-python-versions = ">=3.9"
+python-versions = ">=3.10"
 groups = ["main", "dev"]
 files = [
-    {file = "packaging-26.3-py3-none-any.whl", hash = "sha256:d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c"},
-    {file = "packaging-26.3.tar.gz", hash = "sha256:94edc256424af38762eb31306eed28beb9f0efc50a8837492c9d6fd6004aed79"},
+    {file = "packaging-26.4-py3-none-any.whl", hash = "sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2"},
+    {file = "packaging-26.4.tar.gz", hash = "sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a"},
 ]
 
 [[package]]
@@ -1222,30 +1305,6 @@ files = [
 typing-extensions = ">=4.14.1"
 
 [[package]]
-name = "pydantic-settings"
-version = "2.15.0"
-description = "Settings management using Pydantic"
-optional = false
-python-versions = ">=3.10"
-groups = ["main"]
-files = [
-    {file = "pydantic_settings-2.15.0-py3-none-any.whl", hash = "sha256:0ba092c291c94baceb5eff768aa0d56400a457585bc0175925a5a5510303da42"},
-    {file = "pydantic_settings-2.15.0.tar.gz", hash = "sha256:694b793e84f766ba76a90ebdefc01d0a9a045dab0382bee70393da93712ad117"},
-]
-
-[package.dependencies]
-pydantic = ">=2.7.0"
-python-dotenv = ">=0.21.0"
-typing-inspection = ">=0.4.0"
-
-[package.extras]
-aws-secrets-manager = ["boto3 (>=1.35.0)"]
-azure-key-vault = ["azure-identity (>=1.16.0)", "azure-keyvault-secrets (>=4.8.0)"]
-gcp-secret-manager = ["google-cloud-secret-manager (>=2.23.1)"]
-toml = ["tomli (>=2.0.1)"]
-yaml = ["pyyaml (>=6.0.1)"]
-
-[[package]]
 name = "pygments"
 version = "2.21.0"
 description = "Pygments is a syntax highlighting package written in Python."
@@ -1277,6 +1336,21 @@ cryptography = {version = ">=3.4.0", optional = true, markers = "extra == \"cryp
 
 [package.extras]
 crypto = ["cryptography (>=3.4.0)"]
+
+[[package]]
+name = "pyparsing"
+version = "3.3.4"
+description = "pyparsing - Classes and methods to define and execute parsing grammars"
+optional = false
+python-versions = ">=3.9"
+groups = ["main"]
+files = [
+    {file = "pyparsing-3.3.4-py3-none-any.whl", hash = "sha256:908d480b884e4c8418067f47abf4c4a90ac920b2b4e9436d6ca18080337b2dac"},
+    {file = "pyparsing-3.3.4.tar.gz", hash = "sha256:dc235457bb2f8ec8dd7c902195634c4287a65c7a8cd616570a530538299fc260"},
+]
+
+[package.extras]
+diagrams = ["jinja2", "railroad-diagrams"]
 
 [[package]]
 name = "pytest"
@@ -1349,21 +1423,6 @@ files = [
 
 [package.dependencies]
 six = ">=1.5"
-
-[[package]]
-name = "python-dotenv"
-version = "1.2.4"
-description = "Read key-value pairs from a .env file and set them as environment variables"
-optional = false
-python-versions = ">=3.10"
-groups = ["main"]
-files = [
-    {file = "python_dotenv-1.2.4-py3-none-any.whl", hash = "sha256:42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc"},
-    {file = "python_dotenv-1.2.4.tar.gz", hash = "sha256:f0d53e69935a851c0dcc78f3ab7aaccd8cabef0b92382b576b824212902873c0"},
-]
-
-[package.extras]
-cli = ["click (>=5.0)"]
 
 [[package]]
 name = "python-multipart"
@@ -1685,6 +1744,24 @@ files = [
 ]
 
 [[package]]
+name = "ruamel-yaml"
+version = "0.19.1"
+description = "ruamel.yaml is a YAML parser/emitter that supports roundtrip preservation of comments, seq/map flow style, and map key order"
+optional = false
+python-versions = ">=3.9"
+groups = ["main"]
+files = [
+    {file = "ruamel_yaml-0.19.1-py3-none-any.whl", hash = "sha256:27592957fedf6e0b62f281e96effd28043345e0e66001f97683aa9a40c667c93"},
+    {file = "ruamel_yaml-0.19.1.tar.gz", hash = "sha256:53eb66cd27849eff968ebf8f0bf61f46cdac2da1d1f3576dd4ccee9b25c31993"},
+]
+
+[package.extras]
+docs = ["mercurial (>5.7)", "ryd"]
+jinja2 = ["ruamel.yaml.jinja2 (>=0.2)"]
+libyaml = ["ruamel.yaml.clibz (>=0.3.7) ; platform_python_implementation == \"CPython\""]
+oldlibyaml = ["ruamel.yaml.clib ; platform_python_implementation == \"CPython\""]
+
+[[package]]
 name = "ruff"
 version = "0.16.10"
 description = "An extremely fast Python linter and code formatter, written in Rust."
@@ -1847,60 +1924,56 @@ sqlcipher = ["sqlcipher3_binary"]
 
 [[package]]
 name = "sqlglot"
-version = "30.21.0"
+version = "30.17.0"
 description = "An easily customizable SQL parser and transpiler"
 optional = false
 python-versions = ">=3.9"
 groups = ["main"]
 files = [
-    {file = "sqlglot-30.21.0-py3-none-any.whl", hash = "sha256:816d1a4815b7562b3976efcc0b561c928a743f976efd0fb8ad6db7a5b96c069e"},
-    {file = "sqlglot-30.21.0.tar.gz", hash = "sha256:6787ac202a3adc0e25434f1512370a655e51cb3de8c792544de5f6ff9c618d25"},
+    {file = "sqlglot-30.17.0-py3-none-any.whl", hash = "sha256:84435ac283a60173da31b5fd7d11a725037a1c3fd6ed1e21fb065de74ddb579f"},
+    {file = "sqlglot-30.17.0.tar.gz", hash = "sha256:2d6b8def93304fa300f4d20f48e3909e7f436fda56ca1fafd8975f6c561ef62c"},
 ]
 
 [package.dependencies]
-sqlglotc = {version = "30.21.0", optional = true, markers = "python_version >= \"3.10\" and extra == \"c\""}
+sqlglotc = {version = "30.17.0", optional = true, markers = "python_version >= \"3.10\" and extra == \"c\""}
 
 [package.extras]
-c = ["sqlglotc (==30.21.0) ; python_version >= \"3.10\""]
-dev = ["duckdb (>=0.6)", "mypy ; python_version < \"3.10\"", "pandas", "pandas-stubs", "pdoc", "pre-commit", "pyperf", "python-dateutil", "pytz", "ruff (==0.15.6)", "setuptools_scm", "sqlglot-mypy (>=2.3.0.post2) ; python_version >= \"3.10\"", "types-python-dateutil", "types-pytz", "typing_extensions"]
-rs = ["sqlglotc (==30.21.0) ; python_version >= \"3.10\"", "sqlglotrs (==0.13.0)"]
+c = ["sqlglotc (==30.17.0) ; python_version >= \"3.10\""]
+dev = ["duckdb (>=0.6)", "mypy ; python_version < \"3.10\"", "pandas", "pandas-stubs", "pdoc", "pre-commit", "pyperf", "python-dateutil", "pytz", "ruff (==0.15.6)", "setuptools_scm", "sqlglot-mypy (>=2.3.0.post1) ; python_version >= \"3.10\"", "types-python-dateutil", "types-pytz", "typing_extensions"]
+rs = ["sqlglotc (==30.17.0) ; python_version >= \"3.10\"", "sqlglotrs (==0.13.0)"]
 
 [[package]]
 name = "sqlglotc"
-version = "30.21.0"
+version = "30.17.0"
 description = "mypyc-compiled extensions for sqlglot"
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "sqlglotc-30.21.0-cp310-cp310-macosx_10_9_universal2.whl", hash = "sha256:eae2c90ea39ea4936eb0157c4f872ac59c58a9195875c8455dcf2b2dc3baed95"},
-    {file = "sqlglotc-30.21.0-cp310-cp310-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:1756ebfc2217c7aa76238ab0e2c4ef7d76cb348de44886815470fafd14fb69f4"},
-    {file = "sqlglotc-30.21.0-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:78d53a9df94a2cf6d91b3c4e12b42e6d8ee750e44e35e8f466a8d4e1cb7d2c00"},
-    {file = "sqlglotc-30.21.0-cp310-cp310-win_amd64.whl", hash = "sha256:e766776ebcca8366df573a1dff8ff70d4b72a221b2cd5eb0a0151d14361884da"},
-    {file = "sqlglotc-30.21.0-cp311-cp311-macosx_10_9_universal2.whl", hash = "sha256:57e84ef998118435bfabc23087da198b1e07dd5de5e500671a60ec89683a9fb9"},
-    {file = "sqlglotc-30.21.0-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:2571092e68ebda8a18a91e69a9c8568c9e4f6947f58909ae683a3126e11b0021"},
-    {file = "sqlglotc-30.21.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:319e7487cb7255bbb2bae372368e89504fb8b20c17f5b54dcba756e275c7f6b8"},
-    {file = "sqlglotc-30.21.0-cp311-cp311-win_amd64.whl", hash = "sha256:06a0e5b9e64896e35c11b4ede4622e6320619924f9d8702a1d149c0aa00e6ea5"},
-    {file = "sqlglotc-30.21.0-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:1a47a487fbd6cb3f6719f48d559c8d364a1d5dfda1c9cbf76e1ca8f4211ca061"},
-    {file = "sqlglotc-30.21.0-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:8715acf06a2b8f2da10deb9366ec1e0e31632a10885527751d0fbfb50bbf184f"},
-    {file = "sqlglotc-30.21.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:8a357e02dd3227987942b87b6c2bf842b406afa5748c64f3f6a2ac39eecee144"},
-    {file = "sqlglotc-30.21.0-cp312-cp312-win_amd64.whl", hash = "sha256:c586ed7bfbeaba0bd8c0a493f9789887d2016e74a06f1b780bbf027122722f39"},
-    {file = "sqlglotc-30.21.0-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:76bb5342590166516d87d1b9a543ac6c40c0b841d7e8118f54d5f6d09fae5743"},
-    {file = "sqlglotc-30.21.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:5a5548cc19e6847d810179b23cd0c05fd12329f7c2f9717704260a808961dbef"},
-    {file = "sqlglotc-30.21.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e9de58f46f701635dc9ad930ca5b1c6a4b6ee45b2539cb47b9dcd8a45d4a0603"},
-    {file = "sqlglotc-30.21.0-cp313-cp313-win_amd64.whl", hash = "sha256:8c6f8b96175678b05ea7f06a286324975529d010a3d959a13354f4546cb166df"},
-    {file = "sqlglotc-30.21.0-cp314-cp314-macosx_10_15_universal2.whl", hash = "sha256:4444f40d9b71f8fade88f3347d9cac80915b2ac7c8b2fa74dcf68ea7ded52716"},
-    {file = "sqlglotc-30.21.0-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:14e761ad9eb25560bc944cce7a1f21a364652816615864ad0200e95e0a5709f0"},
-    {file = "sqlglotc-30.21.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:2fd777af74926a6d35846088958f33d36385430c12cfb714dea4707732b0a8e1"},
-    {file = "sqlglotc-30.21.0-cp314-cp314-win_amd64.whl", hash = "sha256:92cfc4ee59b83eabee6646d88ea83030dcb9c41777a12fcad8805e0ec7486713"},
-    {file = "sqlglotc-30.21.0.tar.gz", hash = "sha256:7644276e946fa3985d361e9f12b097cb910c4c215ccf73d9caa09e289ef59432"},
+    {file = "sqlglotc-30.17.0-cp311-cp311-macosx_10_9_universal2.whl", hash = "sha256:08b052ba08d13cc888e7d911110f22752a4a8c44647417679d4cd6dc5f9d8573"},
+    {file = "sqlglotc-30.17.0-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:1f86a27ca12c4a931359aa0073b5ea1c4fe570da0aa9ed577855bec063556f5d"},
+    {file = "sqlglotc-30.17.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e2b740cf36af60c97b57e9941e877d55b4761832a032c5b31bd637afa375eff7"},
+    {file = "sqlglotc-30.17.0-cp311-cp311-win_amd64.whl", hash = "sha256:9f5396e8c81c59e1a18d5fa0a78e9c91754e893dcb50f7902f61c835db24121f"},
+    {file = "sqlglotc-30.17.0-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:cc37a0d9b78e73e187a1caee7d01d966107a0fef77d35294acb4ae69f400342c"},
+    {file = "sqlglotc-30.17.0-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:5d02c86e516509ef971fe0d290140818f9ecd471a2d86b43de573f5c778f467b"},
+    {file = "sqlglotc-30.17.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:24c0df324d3b8cb1ab65b4139b52dc4de2291ba0e3ce4086ef7fcd0b96555ba3"},
+    {file = "sqlglotc-30.17.0-cp312-cp312-win_amd64.whl", hash = "sha256:98386f93556e1c3075f58aab85be6f919b5af3ade4cc0609996f7fb68cb85bab"},
+    {file = "sqlglotc-30.17.0-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:486bb9652a11fd8d97005dbbd37aebe33a93fd74903c21c88f25b2e4cdc8d769"},
+    {file = "sqlglotc-30.17.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:1c34c1c99121dd510553a1cdaa3ea1c597fafc58a60d794a81bdb09a1d45eef2"},
+    {file = "sqlglotc-30.17.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:c397302b4739e134e0062d48809dbe841a85b704bf5d0291336f057d74784a35"},
+    {file = "sqlglotc-30.17.0-cp313-cp313-win_amd64.whl", hash = "sha256:a5a5cb708a9d96e08b5fa6d31a3817d94d615d7b536ade2cb1e88b6f1ec10917"},
+    {file = "sqlglotc-30.17.0-cp314-cp314-macosx_10_15_universal2.whl", hash = "sha256:a79ca1259d89194b1ae3d50509aebb2727e74de0190dc57568917d27b2f70baf"},
+    {file = "sqlglotc-30.17.0-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:86b84c58b563d9762724a503398604c25553a5e637501c48dc27cf9fef466332"},
+    {file = "sqlglotc-30.17.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:599ec9e4c7450175df0c4f844d95e7732c4890077a997352f62af25203633970"},
+    {file = "sqlglotc-30.17.0-cp314-cp314-win_amd64.whl", hash = "sha256:3396b2e596049cb185b9980b6b59453ff7b5d400b2c6c335cb854cf93458b0a8"},
+    {file = "sqlglotc-30.17.0.tar.gz", hash = "sha256:8f83229edbeebb5c02602257a59b596d0c26e63e9827c5dfe9976681e2fb51a7"},
 ]
 
 [package.dependencies]
-sqlglot = "30.21.0"
+sqlglot = "30.17.0"
 
 [package.extras]
-dev = ["setuptools (>=61.0)", "setuptools_scm", "sqlglot-mypy (>=2.3.0.post2)"]
+dev = ["setuptools (>=61.0)", "setuptools_scm", "sqlglot-mypy (>=2.3.0.post1)"]
 
 [[package]]
 name = "sse-starlette"
@@ -1984,6 +2057,19 @@ files = [
 dev = ["nox"]
 
 [[package]]
+name = "truststore"
+version = "0.10.5"
+description = "Verify certificates using native system trust stores"
+optional = false
+python-versions = ">=3.10"
+groups = ["main"]
+markers = "sys_platform != \"emscripten\""
+files = [
+    {file = "truststore-0.10.5-py3-none-any.whl", hash = "sha256:9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c"},
+    {file = "truststore-0.10.5.tar.gz", hash = "sha256:30d36967ccaded5cbb38d602c433f53600036c79d502f4533a49b60a03bbefcd"},
+]
+
+[[package]]
 name = "typer"
 version = "0.27.2"
 description = "Typer, build great CLIs. Easy to code. Based on Python type hints."
@@ -2064,4 +2150,4 @@ standard = ["httptools (>=0.8.0)", "python-dotenv (>=0.13)", "pyyaml (>=5.1)", "
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.12"
-content-hash = "95d5fe763d7671f66b340e1e7e0558af4f92cd3c6cc8f6cb482477dd8beab88b"
+content-hash = "44d757c4137548df315514631905ae6801e38ed27759bfe118fa3964e961c67f"

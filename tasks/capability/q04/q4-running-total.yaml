@@ -13,5 +13,5 @@ truth_sql: |
   select month, revenue, sum(revenue) over (order by month) as running_total, change
   from c where month >= date '2025-01-01'
   order by month
-slayer_query: {"query": {"source_model": "orders", "time_dimensions": [{"dimension": "order_date", "granularity": "month", "date_range": "2025"}], "measures": [{"formula": "sum(amount)", "name": "revenue"}, {"formula": "cumsum(sum(amount))", "name": "running_total"}, {"formula": "change(sum(amount))", "name": "mom_change"}]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}, {"metric": "cumsum(sum(orders.amount))", "alias": "running_total"}, {"metric": "change(sum(orders.amount))", "alias": "mom_change"}], "time_dimensions": [{"field": "orders.order_date", "granularity": "month", "date_range": ["2025"]}]}}
 compare: {keys: [month], values: [revenue, running_total, change]}

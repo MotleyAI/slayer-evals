@@ -1,10 +1,12 @@
 """Task proofs: every reference SLayer query answers its task, every trap's naive SQL misses it."""
 
 import asyncio
+import datetime as dt
 import os
 from pathlib import Path
 
 import pytest
+from slayer.core.time_points import SLAYER_NOW
 from slayer.storage.yaml_storage import YAMLStorage
 
 from slayer_evals.core import Dataset, Table, Task
@@ -24,11 +26,14 @@ from slayer_evals.tasks import (
 from tests.helpers import REPO, make_jaffle_task, make_task
 
 TASKS_DIR = REPO / "tasks"
-COUNT_QUERY = {"query": {"source_model": "orders", "measures": [{"formula": "count(*)", "name": "n"}]}}
+COUNT_QUERY = {"query": {"population": "orders", "metrics": [{"metric": "count(orders.*)", "alias": "n"}]}}
+DEPRECATED = "deprecated_input"
 
 
 def reference_problems(task: Task, truth: Table, ref: ReferenceResult) -> list[str]:
     """Why `task`'s reference query does not answer it (empty when it does)."""
+    if DEPRECATED in ref.warnings:
+        return [f"{task.id}: slayer_query uses a deprecated spelling ({DEPRECATED})"]
     if task.expect == "match":
         if ref.table is None:
             return [f"{task.id}: slayer_query raised {ref.error}"]
@@ -79,16 +84,16 @@ def test_reference_query_returns_its_table(built: BuiltDataset, tmp_path: Path, 
     ref = run_references([task], built.store_dir, built.db_path)["count"]
     assert ref.error is None
     assert ref.table is not None
-    assert ref.table.columns == ["orders.n"]
+    assert ref.table.columns == ["n"]
     assert reference_problems(task, truth, ref) == []
 
 
-def test_reference_error_kind(built: BuiltDataset):
+def test_reference_error_kind_under_the_tool_error_wrappers(built: BuiltDataset):
     query = {
         "query": {
-            "source_model": "monthly_rev",
-            "time_dimensions": [{"dimension": "order_date", "granularity": "day"}],
-            "measures": [{"formula": "sum(rev)", "name": "v"}],
+            "population": "monthly_rev",
+            "time_dimensions": [{"field": "monthly_rev.order_date", "granularity": "day"}],
+            "metrics": [{"metric": "sum(monthly_rev.rev)", "alias": "v"}],
         }
     }
     task = make_task(
@@ -96,20 +101,20 @@ def test_reference_error_kind(built: BuiltDataset):
         covers=["Q18"],
         slayer_query=query,
         compare={},
-        expect={"error": "TimeDimensionColumnError", "message_any": ["bucketed"]},
+        expect={"error": "TimeDimensionFieldError", "message_any": ["bucketed"]},
     )
     ref = run_references([task], built.store_dir, built.db_path)["q18"]
     assert ref.table is None
-    assert ref.error == "TimeDimensionColumnError"
+    assert ref.error == "TimeDimensionFieldError"
     assert reference_problems(task, Table(columns=[], rows=[]), ref) == []
 
 
 def test_reference_warning_kinds(built: BuiltDataset):
     query = {
         "query": {
-            "source_model": "orders",
-            "dimensions": ["status"],
-            "measures": [{"formula": "sum(customers.credit)", "name": "v"}],
+            "population": "customers",
+            "dimensions": ["orders.status"],
+            "metrics": [{"metric": "sum(customers.credit)", "alias": "v"}],
         }
     }
     task = make_task(
@@ -117,15 +122,64 @@ def test_reference_warning_kinds(built: BuiltDataset):
         covers=["Q9"],
         slayer_query=query,
         compare={},
-        expect={"warning": ["broadcast", "associated"], "message_any": ["overlap"]},
+        expect={"warning": "associated", "message_any": ["overlap"]},
     )
     ref = run_references([task], built.store_dir, built.db_path)["q9"]
-    assert set(ref.warnings) & {"broadcast", "associated"}
+    assert "associated" in ref.warnings
     assert reference_problems(task, Table(columns=[], rows=[]), ref) == []
 
 
+def test_deprecated_spelling_fails_the_proof(built: BuiltDataset):
+    legacy = {"query": {"source_model": "orders", "measures": [{"formula": "count(*)", "name": "n"}]}}
+    task = make_task(
+        id="legacy",
+        covers=["Q1"],
+        truth_sql="select count(*) as n from orders",
+        slayer_query=legacy,
+        compare={"values": ["n"]},
+    )
+    truth = compute_truths([task], built.db_path)["legacy"]
+    ref = run_references([task], built.store_dir, built.db_path)["legacy"]
+    assert DEPRECATED in ref.warnings
+    assert reference_problems(task, truth, ref) == [
+        "legacy: slayer_query uses a deprecated spelling (deprecated_input)"
+    ]
+
+
+LAST_MONTH = {
+    "query": {
+        "population": "orders",
+        "time_dimensions": [{"field": "orders.order_date", "granularity": "month", "date_range": "last month"}],
+        "metrics": [{"metric": "count(orders.*)", "alias": "n"}],
+    }
+}
+
+
+def test_reference_runs_on_the_task_s_pinned_clock(built: BuiltDataset, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(SLAYER_NOW, "2024-07-04")
+    tasks = [
+        make_task(id=tid, covers=["Q20"], slayer_query=LAST_MONTH, compare={"values": ["n"]}, now=now)
+        for tid, now in (("jan", dt.date(2025, 2, 10)), ("jun", dt.date(2025, 7, 1)), ("host", None))
+    ]
+    refs = run_references(tasks, built.store_dir, built.db_path)
+    months = {tid: [str(r[0])[:7] for r in ref.table.rows] for tid, ref in refs.items() if ref.table is not None}
+    # Unpinned runs on the real clock, as in a trial: the host's SLAYER_NOW does not reach it, and today's "last month"
+    # is past the data.
+    assert months == {"jan": ["2025-01"], "jun": ["2025-06"], "host": []}
+    assert os.environ[SLAYER_NOW] == "2024-07-04"
+
+
+def test_unpinned_reference_leaves_no_clock_behind(built: BuiltDataset, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv(SLAYER_NOW, raising=False)
+    task = make_task(
+        id="jan", covers=["Q20"], slayer_query=LAST_MONTH, compare={"values": ["n"]}, now=dt.date(2025, 2, 10)
+    )
+    run_references([task], built.store_dir, built.db_path)
+    assert SLAYER_NOW not in os.environ
+
+
 def test_saved_query_with_refinement(built: BuiltDataset):
-    query = {"query": "monthly_rev", "refine": {"dimensions": ["customers.regions.name"]}}
+    query = {"query": "monthly_rev", "refine": {"dimensions": ["orders.status"]}}
     task = make_task(id="q23", covers=["Q23"], slayer_query=query)
     ref = run_references([task], built.store_dir, built.db_path)["q23"]
     assert ref.error is None
@@ -219,7 +273,7 @@ def test_mislabelled_cover_detected():
     task = make_task(
         id="mislabelled",
         covers=["Q14"],
-        slayer_query={"query": {"source_model": "orders", "measures": [{"formula": "sum(amount)", "name": "v"}]}},
+        slayer_query={"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "v"}]}},
     )
     assert missing_markers(task) == ["Q14"]
     problems = marker_problems(task)
@@ -229,7 +283,7 @@ def test_mislabelled_cover_detected():
 
 
 def test_list_row_without_a_list_construct_detected():
-    plain = {"query": {"source_model": "customers", "measures": [{"formula": "count(*)", "name": "n"}]}}
+    plain = {"query": {"population": "customers", "metrics": [{"metric": "count(customers.*)", "alias": "n"}]}}
     task = make_task(id="no-list", covers=["Q27"], slayer_query=plain)
     assert missing_markers(task) == ["Q27"]
     assert any("no-list" in p and "Q27" in p for p in marker_problems(task))
@@ -238,14 +292,14 @@ def test_list_row_without_a_list_construct_detected():
 @pytest.mark.parametrize(
     "construct",
     [
-        {"filters": ["contains_any(tags, ['vip', 'eu'])"]},
-        {"filters": ["tags.value = 'vip'"]},
-        {"dimensions": [{"expression": "length(tags)", "name": "n_tags"}]},
-        {"measures": [{"formula": "collect(customers.tags.value)", "name": "tag_set"}]},
+        {"filters": ["contains_any(customers.tags, ['vip', 'eu'])"]},
+        {"filters": ["customers.tags.value = 'vip'"]},
+        {"dimensions": [{"field": "length(customers.tags)", "alias": "n_tags"}]},
+        {"metrics": [{"metric": "collect(customers.tags.value)", "alias": "tag_set"}]},
     ],
 )
 def test_list_constructs_are_markers(construct: dict):
-    query = {"source_model": "customers", "measures": [{"formula": "count(*)", "name": "n"}], **construct}
+    query = {"population": "customers", "metrics": [{"metric": "count(customers.*)", "alias": "n"}], **construct}
     assert missing_markers(make_task(id="listy", covers=["Q27"], slayer_query={"query": query})) == []
 
 
@@ -253,13 +307,30 @@ def test_markers_found_anywhere_in_the_query():
     query = [
         {
             "name": "ranked",
-            "source_model": "orders",
-            "dimensions": ["customer_id"],
-            "measures": [{"formula": "rank(sum(amount))", "name": "rk"}],
+            "population": "orders",
+            "dimensions": ["orders.customer_id"],
+            "metrics": [{"metric": "rank(sum(orders.amount))", "alias": "rk"}],
         },
-        {"source_model": "ranked", "dimensions": ["customer_id"], "filters": ["rk <= 2"]},
+        {"population": "ranked", "dimensions": ["ranked.customer_id"], "filters": ["ranked.rk <= 2"]},
     ]
     assert missing_markers(make_task(id="t", covers=["Q14", "Q8"], slayer_query={"query": query})) == []
+
+
+def test_inline_extension_or_computed_field_is_the_q16_marker():
+    extended = {
+        "population": "orders",
+        "extensions": [{"dataset": "orders", "metrics": [{"name": "big", "expression": "sum(orders.amount)"}]}],
+        "metrics": [{"metric": "big", "alias": "v"}],
+    }
+    assert missing_markers(make_task(id="ext", covers=["Q16"], slayer_query={"query": extended})) == []
+    computed = {
+        "population": "orders",
+        "dimensions": [{"field": "iif(orders.amount > 100, 'big', 'small')", "alias": "size"}],
+        "metrics": [{"metric": "count(orders.*)", "alias": "n"}],
+    }
+    assert missing_markers(make_task(id="computed", covers=["Q16"], slayer_query={"query": computed})) == []
+    legacy = {"source_model": {"source_name": "orders", "columns": []}, "measures": ["count(*)"]}
+    assert missing_markers(make_task(id="legacy", covers=["Q16"], slayer_query={"query": legacy})) == ["Q16"]
 
 
 def test_saved_definitions(built: BuiltDataset):
@@ -280,7 +351,7 @@ def test_reference_query_on_the_jaffle_store(
     task = make_jaffle_task(
         id="j-stores",
         truth_sql="select count(*) as n from stores",
-        slayer_query={"query": {"source_model": "stores", "measures": [{"formula": "count(*)", "name": "n"}]}},
+        slayer_query={"query": {"population": "stores", "metrics": [{"metric": "count(stores.*)", "alias": "n"}]}},
         compare={"values": ["n"]},
     )
     truth = compute_truths([task], built_jaffle.db_path)["j-stores"]

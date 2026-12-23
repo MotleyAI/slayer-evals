@@ -8,5 +8,5 @@ truth_sql: |
   from items i join orders o on o.id = i.order_id join products p on p.sku = i.sku
   where o.ordered_at >= '2025-01-01' and o.ordered_at < '2026-01-01'
   group by p.name, p.type order by units_sold desc limit 5
-slayer_query: {"query": {"source_model": "items", "dimensions": ["products.name", "products.type"], "measures": [{"formula": "count(*)", "name": "units_sold"}], "filters": ["orders.ordered_at >= '2025-01-01'", "orders.ordered_at < '2026-01-01'"], "order": [{"column": "units_sold", "direction": "desc"}], "limit": 5}}
+slayer_query: {"query": {"population": "items", "metrics": [{"metric": "count(items.*)", "alias": "units_sold"}], "dimensions": ["products.name", "products.type"], "filters": ["orders.ordered_at >= '2025-01-01'", "orders.ordered_at < '2026-01-01'"], "order": [{"field": "units_sold", "direction": "desc"}], "limit": 5}}
 compare: {keys: [product], values: [type, units_sold]}

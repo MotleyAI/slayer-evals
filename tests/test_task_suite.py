@@ -1,5 +1,7 @@
 """Suite checks: unit cases for each check, then the checks over the committed task set."""
 
+import datetime as dt
+import json
 from collections import Counter
 from pathlib import Path
 
@@ -24,8 +26,9 @@ from slayer_evals.tasks import (
 from tests.helpers import REPO, make_jaffle_task, make_task, write_task
 
 TASKS_DIR = REPO / "tasks"
-REFUSAL = {"error": "TimeDimensionColumnError", "message_any": ["bucket"]}
+REFUSAL = {"error": "TimeDimensionFieldError", "message_any": ["bucket"]}
 SUITE_DIRS = {"capability": "capability", "combo": "combo", "trap": "traps", "jaffle": "jaffle"}
+MOTLEY_PROFILES = ["motley", "motley+python"]
 
 
 def _full_set() -> list[Task]:
@@ -120,6 +123,12 @@ def test_leaky_prompt_detected():
     assert len(problems) == 1
     assert "leaky" in problems[0]
     assert "partition_by" in problems[0]
+
+
+def test_date_sentence_passes_the_deny_list():
+    pinned = make_task(id="pinned", covers=["Q20"], now=dt.date(2026, 1, 15))
+    assert pinned.agent_prompt.startswith("Today is Thursday, 15 January 2026. ")
+    assert check_prompts([pinned]) == []
 
 
 @pytest.mark.parametrize(
@@ -240,6 +249,7 @@ def test_row_markers():
     assert {"time_shift", "cumsum", "change"} <= set(ROW_MARKERS["Q4"])
     assert "window=" in ROW_MARKERS["Q11"]
     assert "rank(" in ROW_MARKERS["Q14"]
+    assert ROW_MARKERS["Q16"] == ("extensions", "iif(")
     assert set(ROW_MARKERS["Q27"]) == {"contains", ".value", "length(", "collect("}
     assert not ROW_MARKERS.get("Q26")
     assert set(ROW_MARKERS) <= set(COVERED_ROWS)
@@ -343,10 +353,32 @@ def test_committed_coverage_counts_bench_tasks_only(committed: list[Task]):
     assert check_coverage(bench) == []
 
 
-def test_relative_date_task_is_xfail(committed: list[Task]):
-    relative = [t for t in committed if "Q20" in t.covers and t.suite == "capability" and t.xfail is not None]
-    assert relative, "Q20 needs a relative-date task"
-    assert all(t.xfail is not None and t.xfail.issue == "DEV-2058" for t in relative)
+def test_relative_date_task_pins_now(committed: list[Task]):
+    relative = [t for t in committed if "Q20" in t.covers and t.suite == "capability" and t.now is not None]
+    assert relative, "Q20 needs a relative-date task with a pinned clock"
+    # Motley's backend clock cannot be pinned yet; every other profile must run them.
+    assert all(t.xfail is None or sorted(t.xfail.profiles) == MOTLEY_PROFILES for t in relative)
+
+
+def test_last_three_months_runs_on_its_pinned_clock(committed: list[Task]):
+    (q20,) = [t for t in committed if t.id == "q20-last-three-months"]
+    assert q20.now == dt.date(2026, 1, 15)
+    assert q20.xfail is not None
+    assert q20.xfail.issue == "DEV-2803"
+    assert sorted(q20.xfail.profiles) == MOTLEY_PROFILES
+    # A relative range: the reference names no absolute month.
+    assert "2025" not in json.dumps(q20.slayer_query)
+
+
+def test_tag_count_groups_has_no_xfail(committed: list[Task]):
+    (q27,) = [t for t in committed if t.id == "q27-tag-count-groups"]
+    assert q27.xfail is None
+
+
+def test_day_of_monthly_expects_the_2x_error_kind(committed: list[Task]):
+    (q18,) = [t for t in committed if t.id == "q18-day-of-monthly"]
+    assert q18.expect != "match"
+    assert q18.expect.kinds == ["TimeDimensionFieldError"]
 
 
 def test_committed_capability_tasks_kept(committed: list[Task]):

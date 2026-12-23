@@ -1,19 +1,20 @@
 {
+ "slayer_version": "2.5.0",
  "tool": "query",
  "args": {
   "query": {
-   "source_model": "customers",
+   "population": "customers",
    "dimensions": [
     "regions.name"
    ],
-   "measures": [
+   "metrics": [
     {
-     "formula": "count(*)",
-     "name": "n"
+     "metric": "count(customers.*)",
+     "alias": "n"
     }
    ]
   }
  },
  "is_error": false,
- "text": "| customers.regions.name | customers.n |\n| --- | --- |\n| North | 3 |\n| South | 3 |\n|  | 1 |\n\nMeasure attributes:\n  customers.n: format=(type=integer)"
+ "text": "| regions.name | n |\n| --- | --- |\n| East | 44 |\n| North | 59 |\n| South | 65 |\n| West | 33 |\n|  | 1 |\n\nMetric attributes:\n  n: format=(type=integer)"
 }

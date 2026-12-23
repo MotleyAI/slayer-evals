@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from slayer_evals import core
 from slayer_evals.core import (
     ALL_ROWS,
     COVERED_ROWS,
@@ -13,6 +14,8 @@ from slayer_evals.core import (
     DATASETS,
     DEFAULT_PROFILES,
     PITFALLS,
+    PROFILE_SPECS,
+    PROFILES,
     AuditEvent,
     DatasetSpec,
     ParsedResult,
@@ -29,7 +32,10 @@ from slayer_evals.core import (
     Verdict,
 )
 from tests.fake_sdk import make_input
-from tests.helpers import make_task
+from tests.helpers import REPO, make_task
+
+LEGACY_RUN = REPO / "tests" / "fixtures" / "run_repeat"
+SLAYER_PROFILES = ("slayer", "slayer+python", "slayer-sql", "slayer-sql+python", "slayer-json", "slayer-json+python")
 
 
 def _trace() -> Trace:
@@ -38,10 +44,10 @@ def _trace() -> Trace:
         calls=[
             ToolCall(
                 tool="query",
-                args={"query": {"source_model": "orders", "measures": [{"formula": "sum(amount)", "name": "rev"}]}},
-                result_text="| orders.rev |\n| --- |\n| 10.0 |",
+                args={"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "rev"}]}},
+                result_text="| rev |\n| --- |\n| 10.0 |",
                 parsed=ParsedResult(
-                    columns=["orders.rev"], rows=[[10.0]], warnings=[ResultWarning(kind="broadcast", message="m")]
+                    columns=["rev"], rows=[[10.0]], warnings=[ResultWarning(kind="associated", message="m")]
                 ),
             ),
             ToolCall(
@@ -269,3 +275,151 @@ def test_run_metadata_round_trip():
 def test_submission_round_trip():
     s = Submission(columns=["a", "b"], rows=[[1, None], [2.5, "x"]], message="done")
     assert Submission.model_validate_json(s.model_dump_json()) == s
+
+
+def test_nine_profiles():
+    assert PROFILES == (*SLAYER_PROFILES, "sql+python", "motley", "motley+python")
+
+
+@pytest.mark.parametrize(
+    "profile, args",
+    [
+        ("slayer", []),
+        ("slayer+python", []),
+        ("slayer-sql", ["--flavor", "sql"]),
+        ("slayer-sql+python", ["--flavor", "sql"]),
+        ("slayer-json", ["--flavor", "json"]),
+        ("slayer-json+python", ["--flavor", "json"]),
+        ("sql+python", []),
+        ("motley", []),
+        ("motley+python", []),
+    ],
+)
+def test_profile_server_args(profile: str, args: list[str]):
+    spec = PROFILE_SPECS[profile]  # type: ignore[index]
+    assert spec.server_args == args
+    assert spec.python == profile.endswith("+python")
+    if profile in SLAYER_PROFILES:
+        assert spec.surface == "slayer"
+
+
+def test_trace_with_turns_round_trip():
+    usage = [core.TurnUsage(input_tokens=10, cache_read_tokens=900, cache_write_tokens=90), core.TurnUsage()]
+    call = ToolCall(tool="query", args={}, result_text="x", turn=1, result_tokens=120, elapsed_s=3.5)
+    trace = Trace(profile="slayer-sql", calls=[call], turn_usage=usage)
+    back = Trace.model_validate_json(trace.model_dump_json())
+    assert back == trace
+    assert back.turn_usage == usage
+    assert (back.calls[0].turn, back.calls[0].result_tokens, back.calls[0].elapsed_s) == (1, 120, 3.5)
+
+
+def test_old_trace_loads_without_turns():
+    old = {"profile": "slayer", "calls": [{"tool": "query", "args": {}, "result_text": "x"}], "turns": 2}
+    trace = Trace.model_validate(old)
+    assert trace.turn_usage == []
+    assert (trace.calls[0].turn, trace.calls[0].result_tokens, trace.calls[0].elapsed_s) == (None, None, None)
+
+
+def test_legacy_run_files_load_with_defaults():
+    md = RunMetadata.model_validate_json((LEGACY_RUN / "metadata.json").read_text())
+    assert md.tool_search is True
+    assert md.surfaces == []
+    for line in (LEGACY_RUN / "results.jsonl").read_text().splitlines():
+        r = TrialResult.model_validate_json(line)
+        assert r.measures is None
+        assert r.verdict is None or r.verdict.flags.slayer_sql is False
+    for path in sorted((LEGACY_RUN / "traces").glob("*.json")):
+        trace = Trace.model_validate_json(path.read_text())
+        assert trace.turn_usage == []
+        assert all(c.turn is None and c.result_tokens is None and c.elapsed_s is None for c in trace.calls)
+
+
+def test_slayer_sql_flag_round_trip():
+    flags = TraceFlags(slayer_sql=True)
+    assert TraceFlags.model_validate_json(flags.model_dump_json()).slayer_sql is True
+    assert TraceFlags.model_validate({"raw_sql": True}).slayer_sql is False
+
+
+def test_trial_result_with_measures_round_trip():
+    measures = core.TrialMeasures(
+        turns=6,
+        calls_per_tool={"inspect": 2, "query": 3, "submit_answer": 1},
+        failed_queries_before_success=2,
+        first_success_call=5,
+        help_reads=3,
+        help_reads_before_query=3,
+        argument_errors=1,
+        slayer_errors=1,
+        first_correct_call=5,
+        first_correct_s=12.5,
+        total_tokens=40000,
+        signals=["help_before_query", "repeated_error"],
+    )
+    tr = TrialResult(
+        task_id="q1",
+        covers=["Q1"],
+        profile="slayer-json",
+        model="m",
+        trial=1,
+        slayer_version="2.5.0",
+        verdict=None,
+        end_reason="submitted",
+        measures=measures,
+    )
+    back = TrialResult.model_validate_json(tr.model_dump_json())
+    assert back == tr
+    assert back.measures == measures
+
+
+def test_trial_measures_defaults():
+    m = core.TrialMeasures()
+    assert (m.turns, m.calls_per_tool, m.help_reads, m.argument_errors, m.slayer_errors, m.total_tokens) == (
+        0,
+        {},
+        0,
+        0,
+        0,
+        0,
+    )
+    assert (m.first_success_call, m.first_correct_call, m.first_correct_s, m.signals) == (None, None, None, [])
+
+
+def test_unknown_struggle_signal_rejected():
+    with pytest.raises(ValidationError):
+        core.TrialMeasures(signals=["confused"])  # type: ignore[list-item]
+
+
+def test_run_metadata_with_surfaces_round_trip():
+    surface = core.ServedSurface(
+        profile="slayer-sql",
+        server="slayer",
+        tools=28,
+        tool_list_chars=72000,
+        instructions_chars=900,
+        tool_names=["query", "inspect"],
+    )
+    md = RunMetadata(
+        slayer_version="2.5.0",
+        sdk_version="0.2.163",
+        models=["claude-opus-5-5"],
+        profiles=["slayer-sql"],
+        mode="repeat",
+        n=1,
+        max_turns=60,
+        timeout_s=900.0,
+        auth_mode="api-key",
+        started_at=dt.datetime(2026, 12, 23, 12, 0, tzinfo=dt.UTC),
+        tool_search=False,
+        surfaces=[surface],
+    )
+    back = RunMetadata.model_validate_json(md.model_dump_json())
+    assert back == md
+    assert (back.tool_search, back.surfaces) == (False, [surface])
+
+
+def test_trial_env_clock_and_tool_search_round_trip(tmp_path: Path):
+    env = make_input(tmp_path).env
+    assert (env.now, env.tool_search) == (None, True)
+    pinned = env.model_copy(update={"now": dt.date(2026, 1, 15), "tool_search": False})
+    back = TrialEnv.model_validate_json(pinned.model_dump_json())
+    assert (back.now, back.tool_search) == (dt.date(2026, 1, 15), False)

@@ -1,5 +1,6 @@
 """Task YAML loading and validation."""
 
+import datetime as dt
 from pathlib import Path
 from typing import Any
 
@@ -11,9 +12,9 @@ from tests.helpers import make_task, write_task
 
 SLAYER_QUERY = {
     "query": {
-        "source_model": "orders",
-        "time_dimensions": [{"dimension": "order_date", "granularity": "month"}],
-        "measures": [{"formula": "cumsum(sum(amount))", "name": "running_total"}],
+        "population": "orders",
+        "time_dimensions": [{"field": "orders.order_date", "granularity": "month"}],
+        "metrics": [{"metric": "cumsum(sum(orders.amount))", "alias": "running_total"}],
     }
 }
 
@@ -56,6 +57,30 @@ def test_valid_task_loads_with_defaults(tmp_path: Path):
     assert task.naive_sql is None
     assert task.uses_saved == []
     assert task.xfail is None
+    assert task.now is None
+    assert task.agent_prompt == task.prompt
+
+
+def test_now_leads_the_agent_prompt(tmp_path: Path):
+    task = load_task(write_task(tmp_path, _doc(now=dt.date(2026, 1, 15))))
+    assert task.now == dt.date(2026, 1, 15)
+    assert task.prompt == "Monthly revenue in 2025 with a running total."
+    assert task.agent_prompt == "Today is Thursday, 15 January 2026. Monthly revenue in 2025 with a running total."
+
+
+def test_now_from_yaml_text(tmp_path: Path):
+    path = write_task(tmp_path, _doc())
+    path.write_text(path.read_text() + "now: 2026-03-01\n")
+    assert load_task(path).agent_prompt.startswith("Today is Sunday, 1 March 2026. ")
+
+
+@pytest.mark.parametrize("now", ["mid-January", "2026-02-30"])
+def test_malformed_now_rejected(tmp_path: Path, now: Any):
+    path = write_task(tmp_path, _doc(now=now), name="bad")
+    with pytest.raises(TaskFormatError) as exc:
+        load_task(path)
+    assert "bad" in str(exc.value)
+    assert "now" in str(exc.value)
 
 
 def test_all_fields_load(tmp_path: Path):
@@ -68,9 +93,9 @@ def test_all_fields_load(tmp_path: Path):
             "columns_exact": True,
             "null_as_zero": True,
         },
-        expect={"error": "TimeDimensionColumnError", "message_any": ["already bucketed", "month"]},
+        expect={"error": "TimeDimensionFieldError", "message_any": ["already bucketed", "month"]},
         uses_saved=["monthly_rev"],
-        xfail={"issue": "DEV-2058", "reason": "no pinned clock"},
+        xfail={"issue": "DEV-1", "reason": "no pinned clock"},
     )
     task = load_task(write_task(tmp_path, doc))
     assert task.compare.keys == ["month"]
@@ -78,11 +103,11 @@ def test_all_fields_load(tmp_path: Path):
     assert task.compare.ordered
     assert task.compare.null_as_zero
     assert task.expect != "match"
-    assert task.expect.error == "TimeDimensionColumnError"
+    assert task.expect.error == "TimeDimensionFieldError"
     assert task.expect.message_any == ["already bucketed", "month"]
     assert task.uses_saved == ["monthly_rev"]
     assert task.xfail is not None
-    assert task.xfail.issue == "DEV-2058"
+    assert task.xfail.issue == "DEV-1"
 
 
 def test_saved_query_reference_loads(tmp_path: Path):

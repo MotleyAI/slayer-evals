@@ -5,5 +5,5 @@ prompt: >-
 truth_sql: |
   select count(*) as customers from customers
   where tier = 'bronze' or id in (select customer_id from orders where status = 'ok')
-slayer_query: {"query": {"source_model": "customers", "measures": [{"formula": "count(*)", "name": "customers"}], "filters": ["tier == 'bronze' or orders.status == 'ok'"]}}
+slayer_query: {"query": {"population": "customers", "metrics": [{"metric": "count(customers.*)", "alias": "customers"}], "filters": ["customers.tier = 'bronze' or orders.status = 'ok'"]}}
 compare: {values: [customers]}

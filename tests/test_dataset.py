@@ -300,9 +300,9 @@ def test_store_list_columns_usable(built: BuiltDataset):
         covers=["Q27"],
         slayer_query={
             "query": {
-                "source_model": "customers",
-                "measures": [{"formula": "count(*)", "name": "n"}],
-                "filters": ["contains(tags, 'vip')"],
+                "population": "customers",
+                "metrics": [{"metric": "count(customers.*)", "alias": "n"}],
+                "filters": ["contains(customers.tags, 'vip')"],
             }
         },
     )
@@ -310,7 +310,10 @@ def test_store_list_columns_usable(built: BuiltDataset):
         id="ratings",
         covers=["Q27"],
         slayer_query={
-            "query": {"source_model": "products", "measures": [{"formula": "avg(ratings.value)", "name": "avg_rating"}]}
+            "query": {
+                "population": "products",
+                "metrics": [{"metric": "avg(products.ratings.value)", "alias": "avg_rating"}],
+            }
         },
     )
     refs = run_references([vip, ratings], built.store_dir, built.db_path)
@@ -320,6 +323,7 @@ def test_store_list_columns_usable(built: BuiltDataset):
         assert isinstance(table, Table)
         assert len(table.rows) == 1, tid
         assert table.rows[0][0] is not None, tid
+        assert "deprecated_input" not in refs[tid].warnings, tid
 
 
 TAG_SET = "list_sort(list_distinct(list_filter(flatten(list(coalesce(c.tags, []))), x -> x is not null)))"

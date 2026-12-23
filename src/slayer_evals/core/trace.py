@@ -1,5 +1,6 @@
 """The agent seam: what an agent receives (`AgentInput`) and returns (`Submission` plus a normalized `Trace`)."""
 
+import datetime as dt
 from pathlib import Path
 from typing import Any, Literal
 
@@ -35,6 +36,24 @@ class ToolCall(BaseModel):
     is_error: bool = False
     parsed: ParsedResult | None = None
     audit: PythonAudit | None = None
+    # 1-based index of the API turn that issued the call.
+    turn: int | None = None
+    # Estimate: the issuing turn's prompt growth to the next turn, split by result length.
+    result_tokens: int | None = None
+    # Seconds from the prompt being sent to this call's result arriving.
+    elapsed_s: float | None = None
+
+
+class TurnUsage(BaseModel):
+    """Input-side usage of one API turn."""
+
+    input_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+
+    @property
+    def prompt_tokens(self) -> int:
+        return self.input_tokens + self.cache_read_tokens + self.cache_write_tokens
 
 
 class Usage(BaseModel):
@@ -48,6 +67,7 @@ class Usage(BaseModel):
 class Trace(BaseModel):
     profile: Profile
     calls: list[ToolCall] = Field(default_factory=list)
+    turn_usage: list[TurnUsage] = Field(default_factory=list)
     usage: Usage = Field(default_factory=Usage)
     cost_usd: float | None = None
     duration_s: float | None = None
@@ -69,6 +89,10 @@ class TrialEnv(BaseModel):
     motley_user_id: str | None = None
     # Plain-text business rules for the raw-SQL profile on a dataset that has them.
     business_rules: str | None = None
+    # SLayer's clock for the trial (`SLAYER_NOW`); None leaves it on the host clock.
+    now: dt.date | None = None
+    # Whether the client's tool search is on.
+    tool_search: bool = True
 
 
 class AgentInput(BaseModel):

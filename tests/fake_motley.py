@@ -16,12 +16,13 @@ from pathlib import Path
 from typing import Any
 
 import uvicorn
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 USER_ID_HEADER = "X-Storyline-Dev-User-Id"
 SERVER_NAME = "motley"
 SERVER_VERSION = "9.9.9-motley"
 MCP_PATH = "/api/v1/mcp/"
+INSTRUCTIONS = "Fake Motley for runner tests."
 REPO = Path(__file__).resolve().parent.parent
 
 
@@ -57,7 +58,8 @@ def _listening(port: int) -> bool:
 
 @contextlib.contextmanager
 def fake_motley(tmp: Path, mode: str = "ok") -> Generator[FakeMotley]:
-    """Start the fake server in a subprocess on a free local port."""
+    """Start the fake server in a subprocess on a free local port, recording its requests under `tmp`."""
+    tmp.mkdir(parents=True, exist_ok=True)
     port = free_port()
     record = tmp / f"motley-requests-{port}.jsonl"
     proc = subprocess.Popen(
@@ -76,15 +78,19 @@ def fake_motley(tmp: Path, mode: str = "ok") -> Generator[FakeMotley]:
 
 
 def _app(record: Path, mode: str) -> Any:
-    server = FastMCP(SERVER_NAME, streamable_http_path=MCP_PATH)
-    server._mcp_server.version = SERVER_VERSION
+    server = MCPServer(SERVER_NAME, version=SERVER_VERSION, instructions=INSTRUCTIONS)
 
     @server.tool()
     def inspect(reference: str) -> str:
         """Describe a model."""
         return reference
 
-    inner = server.streamable_http_app()
+    @server.tool()
+    def query(query: str) -> str:
+        """Run a query."""
+        return query
+
+    inner = server.streamable_http_app(streamable_http_path=MCP_PATH)
 
     async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope["type"] != "http":

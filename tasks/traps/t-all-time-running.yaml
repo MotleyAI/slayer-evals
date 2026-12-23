@@ -8,7 +8,7 @@ truth_sql: |
   select month, revenue, running_total
   from (select month, revenue, sum(revenue) over (order by month) as running_total from m)
   where month >= date '2025-01-01'
-slayer_query: {"query": [{"name": "monthly", "source_model": "orders", "time_dimensions": [{"dimension": "order_date", "granularity": "month"}], "measures": [{"formula": "sum(amount)", "name": "revenue"}, {"formula": "cumsum(sum(amount))", "name": "running_total"}]}, {"source_model": "monthly", "dimensions": ["order_date", "revenue", "running_total"], "filters": ["order_date >= '2025-01-01'"]}]}
+slayer_query: {"query": [{"name": "monthly", "population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}, {"metric": "cumsum(sum(orders.amount))", "alias": "running_total"}], "time_dimensions": [{"field": "orders.order_date", "granularity": "month"}]}, {"population": "monthly", "dimensions": ["monthly.order_date", "monthly.revenue", "monthly.running_total"], "filters": ["monthly.order_date >= '2025-01-01'"]}]}
 naive_sql: |
   select date_trunc('month', order_date) as month, sum(amount) as revenue,
          sum(sum(amount)) over (order by date_trunc('month', order_date)) as running_total

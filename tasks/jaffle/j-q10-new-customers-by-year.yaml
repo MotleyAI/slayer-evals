@@ -6,5 +6,5 @@ prompt: >-
 truth_sql: |
   with f as (select customer, min(ordered_at) as first_at from orders group by customer)
   select year(first_at) as year, count(*) as new_customers from f group by 1
-slayer_query: {"query": [{"name": "first_orders", "source_model": "orders", "dimensions": ["customer"], "measures": [{"formula": "min(ordered_at)", "name": "first_order_at"}]}, {"source_model": "first_orders", "dimensions": [{"expression": "date_part('year', first_order_at)", "name": "year"}], "measures": [{"formula": "count(*)", "name": "new_customers"}]}]}
+slayer_query: {"query": [{"name": "first_orders", "population": "orders", "metrics": [{"metric": "min(orders.ordered_at)", "alias": "first_order_at"}], "dimensions": ["orders.customer"]}, {"population": "first_orders", "metrics": [{"metric": "count(first_orders.*)", "alias": "new_customers"}], "dimensions": [{"field": "date_part('year', first_orders.first_order_at)", "alias": "year"}]}]}
 compare: {keys: [year], values: [new_customers]}

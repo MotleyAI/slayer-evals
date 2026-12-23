@@ -1,19 +1,20 @@
 {
+ "slayer_version": "2.5.0",
  "tool": "query",
  "args": {
   "query": {
-   "source_model": "nums",
+   "population": "orders",
    "dimensions": [
-    "id"
+    "orders.id"
    ],
-   "measures": [
+   "metrics": [
     {
-     "formula": "sum(v)",
-     "name": "total_v"
+     "metric": "sum(orders.amount)",
+     "alias": "total_v"
     }
    ]
   }
  },
  "is_error": false,
- "text": "| nums.id | nums.total_v |\n| --- | --- |\n| 0 | 0.0 |\n| 1 | 1.5 |\n| 2 | 3.0 |\n| 3 | 4.5 |\n| 4 | 6.0 |\n| 5 | 7.5 |\n| 6 | 9.0 |\n| 7 | 10.5 |\n| 8 | 12.0 |\n| 9 | 13.5 |\n| 10 | 15.0 |\n| 11 | 16.5 |\n| 12 | 18.0 |\n| 13 | 19.5 |\n| 14 | 21.0 |\n| 15 | 22.5 |\n| 16 | 24.0 |\n| 17 | 25.5 |\n| 18 | 27.0 |\n| 19 | 28.5 |\n\nWarnings:\n  - showing first 20 rows \u2014 more rows exist; pass a higher 'limit' to get more rows"
+ "text": "| orders.id | total_v |\n| --- | --- |\n| 1 | 53.82 |\n| 2 | 28.51 |\n| 3 | 26.99 |\n| 4 | 43.79 |\n| 5 | 156.92 |\n| 6 | 101.82 |\n| 7 | 93.64 |\n| 8 | 49.2 |\n| 9 | 48.41 |\n| 10 | 154.0 |\n| 11 | 111.25 |\n| 12 | 90.64 |\n| 13 | 42.85 |\n| 14 | 74.4 |\n| 15 | 80.64 |\n| 16 | 89.77 |\n| 17 | 137.56 |\n| 18 | 47.26 |\n| 19 | 23.57 |\n| 20 | 24.1 |\n\nWarnings:\n  - showing first 20 rows \u2014 more rows exist; pass a higher 'limit' to get more rows"
 }

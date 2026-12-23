@@ -55,12 +55,12 @@ def _attempt(inp: AgentInput, model: str) -> int:
 
 
 def _answer(value: float, profile: Profile) -> AgentOutcome:
-    query = {"source_model": "orders", "measures": [{"formula": "sum(amount)", "name": "v"}]}
+    query = {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "v"}]}
     call = ToolCall(
         tool="query",
         args={"query": query},
-        result_text=json.dumps({"data": [{"orders.v": value}], "warnings": []}),
-        parsed=ParsedResult(columns=["orders.v"], rows=[[value]]),
+        result_text=json.dumps({"data": [{"v": value}], "warnings": []}),
+        parsed=ParsedResult(columns=["v"], rows=[[value]]),
     )
     return AgentOutcome(
         submission=Submission(columns=["v"], rows=[[value]], message=""),

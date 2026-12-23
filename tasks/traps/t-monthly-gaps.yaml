@@ -9,7 +9,7 @@ truth_sql: |
   select m.month, coalesce(r.revenue, 0) as revenue,
          sum(coalesce(r.revenue, 0)) over (order by m.month) as running_total
   from m left join r using (month)
-slayer_query: {"query": {"time_dimensions": [{"dimension": "time_spine.timestamp", "granularity": "month", "date_range": ["2024-01-01", "2024-12-31"]}], "measures": [{"formula": "sum(orders.amount)", "name": "revenue"}, {"formula": "cumsum(sum(orders.amount))", "name": "running_total"}]}}
+slayer_query: {"query": {"metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}, {"metric": "cumsum(sum(orders.amount))", "alias": "running_total"}], "time_dimensions": [{"field": "time_spine.timestamp", "granularity": "month", "date_range": ["2024-01-01", "2024-12-31"]}]}}
 naive_sql: |
   select date_trunc('month', order_date) as month, sum(amount) as revenue,
          sum(sum(amount)) over (order by date_trunc('month', order_date)) as running_total

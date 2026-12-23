@@ -1,8 +1,10 @@
 name: products
-sql_table: products
-columns:
-  - {name: id, type: number, primary_key: true}
-  - {name: name, type: string}
-  - {name: category, type: string}
-  - {name: list_price, type: number}
-  - {name: ratings, type: ARRAY, element_type: INT}
+source: products
+primary_key:
+- id
+fields:
+- {name: id, datatype: Float}
+- {name: name}
+- {name: category}
+- {name: list_price, datatype: Float}
+- {name: ratings, datatype: Array, element_type: Integer}

@@ -1,44 +1,30 @@
-version: 12
 name: stores
-sql_table: stores
+source: stores
 source_kind: table
-query_variables: {}
-columns:
+primary_key:
+- id
+fields:
 - name: id
-  sql: id
-  type: TEXT
-  primary_key: true
-  unique: false
-  hidden: false
+  expression: id
 - name: name
-  sql: name
-  type: TEXT
-  primary_key: false
-  unique: false
+  expression: name
   description: Store name.
   label: Store
-  hidden: false
 - name: opened_at
-  sql: opened_at
-  type: TIMESTAMP
-  primary_key: false
-  unique: false
+  expression: opened_at
+  datatype: DateTime
   description: When the store opened.
   label: Opened
-  hidden: false
 - name: tax_rate
-  sql: tax_rate
-  type: DOUBLE
-  primary_key: false
-  unique: false
+  expression: tax_rate
+  datatype: Float
   description: Local sales-tax rate.
   label: Tax Rate
-  hidden: false
   format:
     type: percent
     precision: 1
-measures:
-- formula: id:count_distinct
+metrics:
+- expression: count_distinct(id)
   name: store_count
   label: Stores
   description: Number of stores.
@@ -47,7 +33,3 @@ measures:
       type: integer
       symbol: null
       precision: 0
-aggregations: []
-joins: []
-filters: []
-hidden: false

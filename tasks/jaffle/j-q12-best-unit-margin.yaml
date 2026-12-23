@@ -8,5 +8,5 @@ truth_sql: |
   select p.name as product, (p.price - c.unit_cogs) / 100.0 as unit_margin,
          (p.price - c.unit_cogs) * 1.0 / p.price as margin_pct
   from products p join cogs c on c.sku = p.sku
-slayer_query: {"query": {"source_model": "supplies", "dimensions": ["products.name"], "measures": [{"formula": "(max(products.price) - sum(cost)) / 100.0", "name": "unit_margin"}, {"formula": "(max(products.price) - sum(cost)) * 1.0 / max(products.price)", "name": "margin_pct"}]}}
+slayer_query: {"query": {"population": "supplies", "metrics": [{"metric": "(max(products.price) - sum(supplies.cost)) / 100.0", "alias": "unit_margin"}, {"metric": "(max(products.price) - sum(supplies.cost)) * 1.0 / max(products.price)", "alias": "margin_pct"}], "dimensions": ["products.name"]}}
 compare: {keys: [product], values: [unit_margin, margin_pct]}

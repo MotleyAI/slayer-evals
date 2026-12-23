@@ -8,5 +8,5 @@ truth_sql: |
          len(list_distinct(list_filter(flatten(list(coalesce(tags, []))), x -> x is not null))) as distinct_tags
   from customers
   group by 1
-slayer_query: {"query": {"source_model": "customers", "dimensions": ["tier"], "measures": [{"formula": "count(*)", "name": "customers"}, {"formula": "sum(credit)", "name": "total_credit"}, {"formula": "count_distinct(tags.value)", "name": "distinct_tags"}]}}
+slayer_query: {"query": {"population": "customers", "metrics": [{"metric": "count(customers.*)", "alias": "customers"}, {"metric": "sum(customers.credit)", "alias": "total_credit"}, {"metric": "count_distinct(customers.tags.value)", "alias": "distinct_tags"}], "dimensions": ["customers.tier"]}}
 compare: {keys: [tier], values: [customers, total_credit, distinct_tags]}

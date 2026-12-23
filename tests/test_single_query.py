@@ -107,13 +107,11 @@ def test_later_query_can_qualify():
     assert v.single_query_reasons[0].startswith("query #2 returns the answer")
 
 
-Q18_EXPECT = {"error": "TimeDimensionColumnError", "message_any": ["already bucketed", "monthly"]}
+Q18_EXPECT = {"error": "TimeDimensionFieldError", "message_any": ["already bucketed", "monthly"]}
 Q18_ARGS = {
     "query": {"source_model": "monthly_rev", "time_dimensions": [{"dimension": "order_date", "granularity": "day"}]}
 }
-GRAN_ERR = (
-    "Error executing tool query: TimeDimensionColumnError: Cannot re-bucket to 'day': already bucketed at 'month'"
-)
+GRAN_ERR = "Error executing tool query: TimeDimensionFieldError: Cannot re-bucket to 'day': already bucketed at 'month'"
 
 
 def refusal(**expect: Any):
@@ -144,7 +142,7 @@ def test_wrong_error_kind():
 
 def test_error_kind_list():
     sub = submission_of(EMPTY, message="Already bucketed monthly.")
-    task = refusal(error=["UnknownReferenceError", "TimeDimensionColumnError"])
+    task = refusal(error=["UnknownReferenceError", "TimeDimensionFieldError"])
     assert grade(task, EMPTY, sub, trace_of(error_call("query", Q18_ARGS, GRAN_ERR))).single_query
 
 

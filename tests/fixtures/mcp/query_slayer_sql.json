@@ -1,0 +1,10 @@
+{
+ "slayer_version": "2.5.0",
+ "tool": "query",
+ "args": {
+  "sql": "SELECT status, count(*) AS n FROM orders GROUP BY status",
+  "format": "json"
+ },
+ "is_error": false,
+ "text": "{\"data\": [{\"status\": \"bad\", \"n\": 606}, {\"status\": \"ok\", \"n\": 4410}], \"attributes\": {\"dimensions\": {}, \"metrics\": {\"n\": {\"label\": null, \"format\": {\"type\": \"integer\", \"precision\": null, \"symbol\": null}}}}}"
+}

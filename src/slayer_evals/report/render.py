@@ -1,8 +1,10 @@
-"""The markdown report of a run directory: suite, pitfall, per-row and per-task tables, xfails, totals, failures."""
+"""The markdown report of a run directory: outcome and token pivots, surfaces, per-row and per-task tables, struggle
+signals, xfails, totals, failures."""
 
 import json
 import re
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -14,9 +16,13 @@ from slayer_evals.core import (
     UNCOVERED_ROWS,
     Profile,
     RunMetadata,
+    StruggleSignal,
     Suite,
+    ToolCall,
     Trace,
+    TrialMeasures,
     TrialResult,
+    Verdict,
     error_kind,
     trial_stem,
 )
@@ -63,6 +69,19 @@ JAFFLE_NOTE = (
     "system prompt, while the SLayer and Motley profiles must find them through search of the stored memories. "
     "Expected failures (xfail) are left out."
 )
+CSB = "Correct / single query / both"
+NONE = "—"
+NOTHING = "None."
+ALL = "**all**"
+SIGNAL_LEGEND: dict[StruggleSignal, str] = {
+    "help_before_query": "read a help topic before its first query",
+    "repeated_error": "two consecutive calls of one tool returned the same error",
+    "assembled_answer": "was correct, but from several successful queries rather than one",
+    "long_exploration": "made at least {n} calls other than queries, Python and the submission before its first query",
+}
+LONG_EXPLORATION_CALLS = 5
+MEASURE_HEADERS = ("Tokens", "Turns", "Calls", "Help reads", "Argument errors", "Failed queries", "First correct")
+TOKENS_NOTE = "`~N tokens` on a call line is an estimate of the tokens its result added to the next turn's prompt."
 MOTLEY_NOTE = (
     "Motley's `query` cannot run a saved query by name with `refine` yet (DEV-2260); "
     "saved-query tasks are answered with one inline query."
@@ -102,7 +121,8 @@ def _table(header: list[str], rows: list[list[Any]]) -> list[str]:
 FLAGS = (
     ("used_python", "Python"),
     ("raw_sql", "Raw SQL"),
-    ("edited_models", "Model edits"),
+    ("slayer_sql", "SLayer SQL"),
+    ("edited_models", "Dataset edits"),
     ("query_errors", "Query errors"),
     ("several_queries", "Several queries"),
 )
@@ -116,11 +136,25 @@ def _flag_count(results: list[TrialResult], flag: str) -> int:
     return sum(1 for r in results if r.verdict is not None and getattr(r.verdict.flags, flag))
 
 
+def _csb(results: list[TrialResult]) -> str:
+    """The outcome cell: `correct / single query / both` trial counts."""
+    return " / ".join(str(_count(results, f)) for f in ("correct", "single_query", "passed"))
+
+
+def _num(x: float) -> str:
+    return f"{round(x):,}" if abs(x - round(x)) < 0.05 else f"{x:,.1f}"
+
+
+def _tokens(r: TrialResult) -> int:
+    u = r.usage
+    return u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens
+
+
 def _row_table(results: list[TrialResult]) -> list[str]:
     rows = []
     for row in ALL_ROWS:
         title = ROW_TITLES[row]
-        blank = [""] * (3 + len(FLAGS))
+        blank = [""] * (1 + len(FLAGS))
         if row in UNCOVERED_ROWS:
             rows.append([row, title, "not covered", "", *blank])
             continue
@@ -128,11 +162,9 @@ def _row_table(results: list[TrialResult]) -> list[str]:
         if not rs:
             rows.append([row, title, 0, 0, *blank])
             continue
-        counts = [_count(rs, f) for f in ("correct", "single_query", "passed")]
         flags = [_flag_count(rs, f) for f, _ in FLAGS]
-        rows.append([row, title, len({r.task_id for r in rs}), len(rs), *counts, *flags])
-    header = ["Row", "Feature", "Tasks", "Trials", "Correct", "Single query", "Passed", *(h for _, h in FLAGS)]
-    return _table(header, rows)
+        rows.append([row, title, len({r.task_id for r in rs}), len(rs), _csb(rs), *flags])
+    return _table(["Row", "Feature", "Tasks", "Trials", CSB, *(h for _, h in FLAGS)], rows)
 
 
 def _by_task(results: list[TrialResult]) -> dict[str, list[TrialResult]]:
@@ -142,26 +174,59 @@ def _by_task(results: list[TrialResult]) -> dict[str, list[TrialResult]]:
     return dict(sorted(out.items()))
 
 
+def _mean(values: list[float]) -> str:
+    return _num(sum(values) / len(values)) if values else NONE
+
+
+def _first_correct(measured: list[TrialMeasures]) -> str:
+    hits = [m for m in measured if m.first_correct_call is not None]
+    if not hits:
+        return NONE
+    call = f"#{_mean([float(m.first_correct_call or 0) for m in hits])}"
+    times = [m.first_correct_s for m in hits if m.first_correct_s is not None]
+    return f"{call} · {_mean(times)} s" if times else call
+
+
+def _measure_cells(results: list[TrialResult]) -> list[str]:
+    """Tokens, then the trial measures as means over the trials that recorded them."""
+    measured = [r.measures for r in results if r.measures is not None]
+    tokens = _mean([float(_tokens(r)) for r in results])
+    if not measured:
+        return [tokens, *[NONE] * (len(MEASURE_HEADERS) - 1)]
+    return [
+        tokens,
+        _mean([float(m.turns) for m in measured]),
+        _mean([float(sum(m.calls_per_tool.values())) for m in measured]),
+        _mean([float(m.help_reads) for m in measured]),
+        _mean([float(m.argument_errors) for m in measured]),
+        _mean([float(m.failed_queries_before_success) for m in measured]),
+        _first_correct(measured),
+    ]
+
+
 def _task_table(results: list[TrialResult], md: RunMetadata) -> list[str]:
     tasks = _by_task(results)
     if md.mode == "repeat":
         rows = []
         for tid, rs in tasks.items():
             k, n = sum(r.passed for r in rs), len(rs)
-            rows.append([tid, suite_of(rs[0]), _covers(rs[0]), f"{k}/{n}", f"{(k / n) ** md.n:.3f}"])
-        return _table(["Task", "Suite", "Covers", "Pass rate", f"pass^{md.n}"], rows)
+            head = [tid, suite_of(rs[0]), _covers(rs[0]), n, _csb(rs), f"{(k / n) ** md.n:.3f}"]
+            rows.append([*head, *_measure_cells(rs)])
+        return _table(["Task", "Suite", "Covers", "Trials", CSB, f"pass^{md.n}", *MEASURE_HEADERS], rows)
     rows = [
         [
             tid,
             suite_of(rs[0]),
             _covers(rs[0]),
+            len(rs),
+            _csb(rs),
             "yes" if rs[0].passed else "no",
             "yes" if any(r.passed for r in rs) else "no",
-            len(rs),
+            *_measure_cells(rs),
         ]
         for tid, rs in tasks.items()
     ]
-    return _table(["Task", "Suite", "Covers", "First try", "Eventual", "Attempts"], rows)
+    return _table(["Task", "Suite", "Covers", "Attempts", CSB, "First try", "Eventual", *MEASURE_HEADERS], rows)
 
 
 def _section(results: list[TrialResult], md: RunMetadata, profile: Profile, model: str) -> list[str]:
@@ -186,36 +251,62 @@ def _scored(results: list[TrialResult]) -> list[TrialResult]:
     return [r for r in results if r.xfail is None]
 
 
-def _suite_table(results: list[TrialResult], md: RunMetadata) -> list[str]:
+def _with_trial_models(md: RunMetadata, results: list[TrialResult]) -> RunMetadata:
+    """`md` narrowed to the models that have trials (all of them when none has), for the pivots' columns."""
+    models = [m for m in md.models if any(r.model == m for r in results)] or md.models
+    return md.model_copy(update={"models": models})
+
+
+def _columns(md: RunMetadata) -> list[tuple[Profile, str]]:
+    return [(p, m) for p in md.profiles for m in md.models]
+
+
+def _column_headers(md: RunMetadata) -> list[str]:
+    return [f"`{p}`" + (f" · `{m}`" if len(md.models) > 1 else "") for p, m in _columns(md)]
+
+
+def _pivot(
+    label: str,
+    keyed: list[tuple[str, list[TrialResult]]],
+    md: RunMetadata,
+    cell: Callable[[list[TrialResult]], str],
+    trials_in_cells: bool = True,
+) -> list[str]:
+    """Rows by `keyed` label, one column per profile (and model); a trials column when every cell has as many, else
+    (with `trials_in_cells`) each cell followed by its trial count."""
     rows = []
+    for key, rs in keyed:
+        groups = [[r for r in rs if (r.profile, r.model) == c] for c in _columns(md)]
+        sizes = {len(g) for g in groups if g}
+        uniform = len(sizes) == 1 or not trials_in_cells
+        cells = [NONE if not g else cell(g) if uniform else f"{cell(g)} of {len(g)}" for g in groups]
+        rows.append([key, next(iter(sizes)) if len(sizes) == 1 else NONE, *cells])
+    return _table([label, "Trials", *_column_headers(md)], rows)
+
+
+def _tokens_cell(results: list[TrialResult]) -> str:
+    """Pass rate · tokens per task · tokens per pass."""
+    passes = sum(r.passed for r in results)
+    total = sum(_tokens(r) for r in results)
+    per_pass = f"{total / passes:,.0f}" if passes else NONE
+    return f"{100 * passes / len(results):.0f} % · {total / len(results):,.0f} · {per_pass}"
+
+
+def _by_suite(results: list[TrialResult]) -> list[tuple[str, list[TrialResult]]]:
     present = {suite_of(r) for r in results}
-    for suite in (s for s in SUITES if s in present):
-        for profile in md.profiles:
-            for model in md.models:
-                rs = [r for r in results if suite_of(r) == suite and r.profile == profile and r.model == model]
-                counts = [_count(rs, f) for f in ("correct", "single_query", "passed")]
-                rows.append([suite, f"`{profile}`", f"`{model}`", len(rs), *counts])
-    return _table(["Suite", "Profile", "Model", "Trials", "Correct", "Single query", "Passed"], rows)
+    keyed: list[tuple[str, list[TrialResult]]] = [
+        (s, [r for r in results if suite_of(r) == s]) for s in SUITES if s in present
+    ]
+    return [*keyed, (ALL, results)]
 
 
 def _pitfall_table(results: list[TrialResult], md: RunMetadata) -> list[str]:
     results = _bench(results)
-    rows = []
-    for pitfall in PITFALLS:
-        if not any(pitfall in r.covers for r in results):
-            continue
-        for profile in md.profiles:
-            for model in md.models:
-                rs = [r for r in results if pitfall in r.covers and r.profile == profile and r.model == model]
-                rows.append([pitfall, f"`{profile}`", f"`{model}`", len(rs), _count(rs, "correct")])
-    if not rows:
+    keyed = [(p, [r for r in results if p in r.covers]) for p in PITFALLS]
+    keyed = [(p, rs) for p, rs in keyed if rs]
+    if not keyed:
         return []
-    return [
-        "### Traps by pitfall",
-        "",
-        *_table(["Pitfall", "Profile", "Model", "Trials", "Correct"], rows),
-        "",
-    ]
+    return ["### Traps by pitfall", "", *_pivot("Pitfall", keyed, md, _csb), ""]
 
 
 def _headline(results: list[TrialResult], md: RunMetadata) -> list[str]:
@@ -223,15 +314,25 @@ def _headline(results: list[TrialResult], md: RunMetadata) -> list[str]:
         "## Results by suite",
         "",
         (
-            "**Correct** is the cross-profile comparison: every profile can reach a correct answer. "
-            "**Single query** is not equally hard across profiles, since one raw SQL statement can express almost "
-            "any answer, while SLayer needs its DSL to do the same in one query. Expected failures (xfail) are "
-            "left out."
+            "Every count in this report reads *correct / single query / both*: how many trials met each check, and "
+            "how many met both, which is a pass. **Correct** is the cross-profile comparison: every profile can reach "
+            "a correct answer. **Single query** is not equally hard across profiles, since one raw SQL statement can "
+            "express almost any answer, while SLayer needs its DSL to do the same in one query. Expected failures "
+            "(xfail) are left out."
         ),
         "",
-        *_suite_table(results, md),
+        *_pivot("Suite", _by_suite(results), md, _csb),
         "",
         *_pitfall_table(results, md),
+        "## Tokens by suite",
+        "",
+        (
+            "Each cell reads pass rate · tokens per task · tokens per pass, where a trial's tokens are its input, "
+            "cache read, cache write and output tokens; tokens per pass is the cell's total over its passes."
+        ),
+        "",
+        *_pivot("Suite", _by_suite(results), md, _tokens_cell, trials_in_cells=False),
+        "",
     ]
 
 
@@ -242,26 +343,52 @@ def _jaffle_section(results: list[TrialResult]) -> list[str]:
     groups: dict[tuple[str, str, str], list[TrialResult]] = defaultdict(list)
     for r in jaffle:
         groups[(r.task_id, r.profile, r.model)].append(r)
-    rows = [
-        [t, f"`{p}`", f"`{m}`", len(rs), *(_count(rs, f) for f in ("correct", "single_query", "passed"))]
-        for (t, p, m), rs in sorted(groups.items())
+    rows = [[t, f"`{p}`", f"`{m}`", len(rs), _csb(rs)] for (t, p, m), rs in sorted(groups.items())]
+    return [
+        "## Jaffle Shop sub-suite",
+        "",
+        JAFFLE_NOTE,
+        "",
+        *_table(["Task", "Profile", "Model", "Trials", CSB], rows),
+        "",
     ]
-    header = ["Task", "Profile", "Model", "Trials", "Correct", "Single query", "Passed"]
-    return ["## Jaffle Shop sub-suite", "", JAFFLE_NOTE, "", *_table(header, rows), ""]
+
+
+def _signals_cell(results: list[TrialResult]) -> str:
+    counts = Counter(s for r in results if r.measures is not None for s in r.measures.signals)
+    return ", ".join(s + (f" ×{counts[s]}" if counts[s] > 1 else "") for s in SIGNAL_LEGEND if counts[s])
+
+
+def _struggle_section(results: list[TrialResult], md: RunMetadata) -> list[str]:
+    legend = "; ".join(f"`{s}`: the trial {text.format(n=LONG_EXPLORATION_CALLS)}" for s, text in SIGNAL_LEGEND.items())
+    out = [
+        "## Struggle signals",
+        "",
+        f"Tasks where some scored trial raised a signal, with a count when several trials raised it. {legend}.",
+        "",
+    ]
+    rows = []
+    for tid, rs in _by_task(results).items():
+        cells = [_signals_cell([r for r in rs if (r.profile, r.model) == c]) for c in _columns(md)]
+        if any(cells):
+            rows.append([tid, *cells])
+    if not rows:
+        return [*out, NOTHING, ""]
+    return [*out, *_table(["Task", *_column_headers(md)], rows), ""]
 
 
 def _xfail_section(results: list[TrialResult]) -> list[str]:
     xf = [r for r in results if r.xfail is not None]
     out = ["## Expected failures (xfail)", ""]
     if not xf:
-        return [*out, "None.", ""]
+        return [*out, NOTHING, ""]
     out.append("These tasks run but are left out of the pass counts until the linked issue is fixed.")
     out.append("")
     groups: dict[tuple[str, str, str, str], list[TrialResult]] = defaultdict(list)
     for r in xf:
         groups[(r.task_id, r.xfail or "", r.profile, r.model)].append(r)
-    rows = [[t, issue, p, m, len(rs), sum(r.passed for r in rs)] for (t, issue, p, m), rs in sorted(groups.items())]
-    return [*out, *_table(["Task", "Issue", "Profile", "Model", "Trials", "Passed"], rows), ""]
+    rows = [[t, issue, p, m, len(rs), _csb(rs)] for (t, issue, p, m), rs in sorted(groups.items())]
+    return [*out, *_table(["Task", "Issue", "Profile", "Model", "Trials", CSB], rows), ""]
 
 
 def _totals(results: list[TrialResult]) -> list[str]:
@@ -292,19 +419,21 @@ def _query_digest(args: dict[str, Any]) -> str:
         refine = args.get("refine")
         return f"saved query {query}" + (f" refined by {json.dumps(refine)}" if refine else "")
     stages = query if isinstance(query, list) else [query]
-    parts = []
-    for s in stages:
-        if not isinstance(s, dict):
-            continue
-        fields = [str(s.get("source_model") or "(no source_model)")]
-        for key in ("dimensions", "time_dimensions", "measures", "filters", "order"):
-            if s.get(key):
-                fields.append(f"{key}={json.dumps(s[key], separators=(',', ':'))}")
-        parts.append(" ".join(fields))
-    return " ; ".join(parts) or json.dumps(args)
+    return " ; ".join(_stage_digest(s) for s in stages if isinstance(s, dict)) or json.dumps(args)
+
+
+def _stage_digest(stage: dict[str, Any]) -> str:
+    source = stage.get("population") or stage.get("source_model") or "(no population)"
+    fields = [source if isinstance(source, str) else json.dumps(source)]
+    for key in ("dimensions", "time_dimensions", "metrics", "measures", "filters", "order"):
+        if stage.get(key):
+            fields.append(f"{key}={json.dumps(stage[key], separators=(',', ':'))}")
+    return " ".join(fields)
 
 
 def _what(tool: str, args: dict[str, Any]) -> str:
+    if tool == "query" and isinstance(args.get("sql"), str) and args["sql"].strip():
+        return "SLayer SQL " + " ".join(args["sql"].split())
     if tool == "query":
         return _query_digest(args)
     if tool == "sql" and isinstance(args.get("sql"), str):
@@ -312,22 +441,24 @@ def _what(tool: str, args: dict[str, Any]) -> str:
     return json.dumps(args, separators=(",", ":"))
 
 
+def _got(c: ToolCall) -> str:
+    if c.is_error:
+        kind = error_kind(c.result_text)
+        got = f"error {kind}" if kind else "error"
+    elif c.parsed is not None:
+        got = f"{len(c.parsed.rows)} rows" + "".join(f", {w.kind} warning" for w in c.parsed.warnings)
+    else:
+        got = "ok"
+    return got if c.result_tokens is None else f"{got} · ~{c.result_tokens:,} tokens"
+
+
 def call_digest(trace: Trace) -> list[str]:
-    """One line per SLayer or `sql` call: what was asked and what came back."""
-    lines = []
-    for i, c in enumerate(trace.calls, start=1):
-        if c.tool in NON_QUERY_TOOLS:
-            continue
-        what = _what(c.tool, c.args)
-        if c.is_error:
-            kind = error_kind(c.result_text)
-            got = f"error {kind}" if kind else "error"
-        elif c.parsed is not None:
-            got = f"{len(c.parsed.rows)} rows" + "".join(f", {w.kind} warning" for w in c.parsed.warnings)
-        else:
-            got = "ok"
-        lines.append(f"#{i} `{c.tool}` {_clip(what)} → {got}")
-    return lines
+    """One line per SLayer, Motley or `sql` call: what was asked, what came back and its estimated result tokens."""
+    return [
+        f"#{i} `{c.tool}` {_clip(_what(c.tool, c.args))} → {_got(c)}"
+        for i, c in enumerate(trace.calls, start=1)
+        if c.tool not in NON_QUERY_TOOLS
+    ]
 
 
 def _load_trace(run_dir: Path, r: TrialResult) -> Trace | None:
@@ -339,31 +470,39 @@ def _failures(run_dir: Path, results: list[TrialResult]) -> list[str]:
     failed = [r for r in results if not r.passed]
     out = ["## Failed trials", ""]
     if not failed:
-        return [*out, "None.", ""]
+        return [*out, NOTHING, ""]
+    traces = {stem(r): _load_trace(run_dir, r) for r in failed}
+    if any(c.result_tokens is not None for t in traces.values() if t for c in t.calls):
+        out += [TOKENS_NOTE, ""]
     for r in sorted(failed, key=lambda r: (r.task_id, r.profile, r.model, r.trial)):
-        tag = f" · xfail {r.xfail}" if r.xfail else ""
-        head = f"- **{r.task_id}** ({_covers(r)}) · {r.profile} · {r.model} · trial {r.trial} · {r.end_reason}{tag}"
-        out.append(head)
-        v = r.verdict
-        if v is None:
-            out.append("  - no verdict")
-        else:
-            for name, ok, reasons in (
-                ("correct", v.correct, v.correct_reasons),
-                ("single query", v.single_query, v.single_query_reasons),
-            ):
-                if not ok:
-                    out.append(f"  - {name}: {'; '.join(reasons) or 'failed'}")
-            raised = [h for f, h in FLAGS if getattr(v.flags, f)]
-            if raised:
-                out.append(f"  - flags: {', '.join(raised)}")
-        trace = _load_trace(run_dir, r)
-        if trace is not None:
-            if trace.error:
-                out.append(f"  - error: {trace.error}")
-            digest = call_digest(trace)
-            out += [f"  - {line}" for line in digest] or ["  - no query calls"]
+        out += _failure_entry(r, traces[stem(r)])
     return [*out, ""]
+
+
+def _verdict_lines(v: Verdict | None) -> list[str]:
+    if v is None:
+        return ["  - no verdict"]
+    out = [
+        f"  - {name}: {'; '.join(reasons) or 'failed'}"
+        for name, ok, reasons in (
+            ("correct", v.correct, v.correct_reasons),
+            ("single query", v.single_query, v.single_query_reasons),
+        )
+        if not ok
+    ]
+    raised = [h for f, h in FLAGS if getattr(v.flags, f)]
+    return out + ([f"  - flags: {', '.join(raised)}"] if raised else [])
+
+
+def _failure_entry(r: TrialResult, trace: Trace | None) -> list[str]:
+    tag = f" · xfail {r.xfail}" if r.xfail else ""
+    out = [f"- **{r.task_id}** ({_covers(r)}) · {r.profile} · {r.model} · trial {r.trial} · {r.end_reason}{tag}"]
+    out += _verdict_lines(r.verdict)
+    if trace is not None:
+        if trace.error:
+            out.append(f"  - error: {trace.error}")
+        out += [f"  - {line}" for line in call_digest(trace)] or ["  - no query calls"]
+    return out
 
 
 def _slayer_versions(results: list[TrialResult]) -> str:
@@ -388,6 +527,7 @@ def _metadata(md: RunMetadata, results: list[TrialResult]) -> list[str]:
         ["Mode", mode],
         ["Budgets", f"{md.max_turns} turns, {md.timeout_s:g} s per trial"],
         ["Auth", md.auth_mode],
+        ["Tool search", "on" if md.tool_search else "off"],
         ["Started", md.started_at.strftime("%Y-%m-%d %H:%M UTC")],
         ["Trials", len(results)],
     ]
@@ -396,6 +536,24 @@ def _metadata(md: RunMetadata, results: list[TrialResult]) -> list[str]:
     if md.motley_server_info is not None:
         rows.append(["MCP server info", md.motley_server_info])
     return _table(["Run", ""], rows)
+
+
+def _surfaces(md: RunMetadata) -> list[str]:
+    if not md.surfaces:
+        return []
+    rows = [
+        [f"`{s.profile}`", f"`{s.server}`", s.tools, f"{s.tool_list_chars:,}", f"{s.instructions_chars:,}"]
+        for s in md.surfaces
+    ]
+    return [
+        (
+            "Each profile's MCP servers as served at the start of the run: the tool count, the characters of the tool "
+            "list (each tool's name, description and input schema) and of the server's instructions."
+        ),
+        "",
+        *_table(["Profile", "Server", "Tools", "Tool-list chars", "Instructions chars"], rows),
+        "",
+    ]
 
 
 def render_report(run_dir: Path) -> str:
@@ -408,20 +566,23 @@ def render_report(run_dir: Path) -> str:
             "",
         ]
     out += [*_metadata(md, results), ""]
+    out += _surfaces(md)
     out += [
         (
             "A trial passes when its answer is **correct** (the submitted table matches the truth) and is a "
             "**single query**'s result (the own result of one SLayer query or one SQL statement matches the truth, "
-            "with no combining or post-processing). The flag columns count trials that used Python, used raw SQL, "
-            "edited models, hit query errors or ran several queries; they do not affect passing."
+            "with no combining or post-processing). The flag columns count trials that used Python, used raw SQL, used "
+            "SLayer SQL, edited datasets, hit query errors or ran several queries; they do not affect passing."
         ),
         "",
     ]
-    out += _headline(_scored(results), md)
+    pivots = _with_trial_models(md, results)
+    out += _headline(_scored(results), pivots)
     out += _jaffle_section(_scored(results))
     for profile in md.profiles:
         for model in md.models:
             out += _section(results, md, profile, model)
+    out += _struggle_section(_scored(results), pivots)
     out += _xfail_section(results)
     out += _totals(results)
     out += _failures(run_dir, results)

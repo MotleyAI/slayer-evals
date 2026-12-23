@@ -5,5 +5,5 @@ prompt: >-
   customer has no known region form their own group; orders without a customer are left out.
 truth_sql: |
   select region, sum(amount - discount) as net_revenue from orders_flat group by 1
-slayer_query: {"query": {"source_model": "orders", "dimensions": ["customers.regions.name"], "measures": [{"formula": "sum(amount - customers.discount)", "name": "net_revenue"}]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount - customers.discount)", "alias": "net_revenue"}], "dimensions": ["customers.regions.name"]}}
 compare: {keys: [region], values: [net_revenue], extra_zero_rows: true}

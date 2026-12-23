@@ -6,7 +6,7 @@ truth_sql: |
   select tier, count(*) as customers from customers
   where id in (select customer_id from orders where status = 'bad')
   group by 1
-slayer_query: {"query": {"source_model": "customers", "dimensions": ["tier"], "measures": [{"formula": "count(*)", "name": "customers"}], "filters": ["orders.status == 'bad'"]}}
+slayer_query: {"query": {"population": "customers", "metrics": [{"metric": "count(customers.*)", "alias": "customers"}], "dimensions": ["customers.tier"], "filters": ["orders.status = 'bad'"]}}
 naive_sql: |
   select c.tier, count(*) as customers
   from customers c join orders o on o.customer_id = c.id

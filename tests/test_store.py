@@ -1,20 +1,23 @@
-"""Store template: datasource, models, saved measures and queries, help memories."""
+"""Store template: datasource, datasets, saved metrics and queries, 2.x spellings, no help memories."""
 
 import json
 import shutil
 import sys
+import warnings
 from pathlib import Path
 
 import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.types import CallToolResult, TextContent
+from slayer.core.deprecation import DeprecatedInputFutureWarning
 from slayer.storage.yaml_storage import YAMLStorage
 
+import slayer_evals.dataset.store as store_module
 from slayer_evals.dataset import DB_FILE, STORE_DIR, BuiltDataset, build_dataset, load_built
 
 SLAYER = str(Path(sys.executable).parent / "slayer")
-MODELS = {
+DATASETS = {
     "regions",
     "customers",
     "orders",
@@ -26,7 +29,13 @@ MODELS = {
     "campaigns",
     "campaign_members",
     "cities",
+    "monthly_rev",
 }
+LEGACY_DOC = """name: legacy_orders
+sql_table: orders
+columns:
+  - {name: id, type: number}
+"""
 
 
 def text_of(res: CallToolResult) -> str:
@@ -59,67 +68,84 @@ async def test_datasource_and_granularities(built: BuiltDataset):
     assert grans["quarter_hour"].multiple == 15
 
 
-async def test_models_and_joins(built: BuiltDataset):
+async def test_datasets_and_relationships(built: BuiltDataset):
     storage = YAMLStorage(base_dir=str(built.store_dir))
-    names = set(await storage.list_models(data_source="bench"))
-    assert MODELS <= names
-    orders = await storage.get_model("orders", data_source="bench")
-    assert orders is not None
-    assert "customers" in {j.target_model for j in orders.joins}
-    customers = await storage.get_model("customers", data_source="bench")
+    assert DATASETS <= set(await storage.list_datasets(data_source="bench"))
+    assert "customers" in await targets(storage, "orders")
+    assert "regions" in await targets(storage, "customers")
+    assert "customers" in await targets(storage, "returns")
+
+
+async def targets(storage: YAMLStorage, name: str) -> set[str]:
+    dataset = await storage.get_dataset(name, data_source="bench")
+    assert dataset is not None, name
+    return {r.to for r in dataset.relationships}
+
+
+async def test_new_datasets_relate_along_their_keys(built: BuiltDataset):
+    storage = YAMLStorage(base_dir=str(built.store_dir))
+    assert {"orders", "products"} <= await targets(storage, "order_items")
+    assert {"campaigns", "customers"} <= await targets(storage, "campaign_members")
+    assert "regions" in await targets(storage, "cities")
+
+
+async def test_customers_relate_to_cities_on_city_and_region(built: BuiltDataset):
+    storage = YAMLStorage(base_dir=str(built.store_dir))
+    customers = await storage.get_dataset("customers", data_source="bench")
     assert customers is not None
-    assert "regions" in {j.target_model for j in customers.joins}
-    returns = await storage.get_model("returns", data_source="bench")
-    assert returns is not None
-    assert "customers" in {j.target_model for j in returns.joins}
+    (rel,) = [r for r in customers.relationships if r.to == "cities"]
+    assert sorted(zip(rel.from_columns, rel.to_columns, strict=True)) == [("city", "city"), ("region_id", "region_id")]
+    assert rel.cardinality is not None
+    assert rel.cardinality.value == "many_to_one"
 
 
-async def test_new_models_join_along_their_keys(built: BuiltDataset):
+async def test_every_relationship_declares_its_cardinality(built: BuiltDataset):
     storage = YAMLStorage(base_dir=str(built.store_dir))
-
-    async def targets(name: str) -> set[str]:
-        model = await storage.get_model(name, data_source="bench")
-        assert model is not None, name
-        return {j.target_model for j in model.joins}
-
-    assert {"orders", "products"} <= await targets("order_items")
-    assert {"campaigns", "customers"} <= await targets("campaign_members")
-    assert "regions" in await targets("cities")
+    for name in sorted(DATASETS):
+        dataset = await storage.get_dataset(name, data_source="bench")
+        assert dataset is not None, name
+        for r in dataset.relationships:
+            assert r.cardinality is not None, (name, r.to)
 
 
-async def test_customers_join_cities_on_city_and_region(built: BuiltDataset):
+async def test_saved_metric_and_query(built: BuiltDataset):
     storage = YAMLStorage(base_dir=str(built.store_dir))
-    customers = await storage.get_model("customers", data_source="bench")
-    assert customers is not None
-    (join,) = [j for j in customers.joins if j.target_model == "cities"]
-    assert sorted(map(tuple, join.join_pairs)) == [("city", "city"), ("region_id", "region_id")]
-    assert join.cardinality is not None
-    assert join.cardinality.value == "many_to_one"
-
-
-async def test_every_join_declares_its_cardinality(built: BuiltDataset):
-    storage = YAMLStorage(base_dir=str(built.store_dir))
-    for name in sorted(MODELS):
-        model = await storage.get_model(name, data_source="bench")
-        assert model is not None, name
-        for j in model.joins:
-            assert j.cardinality is not None, (name, j.target_model)
-
-
-async def test_saved_measure_and_query(built: BuiltDataset):
-    storage = YAMLStorage(base_dir=str(built.store_dir))
-    orders = await storage.get_model("orders", data_source="bench")
+    orders = await storage.get_dataset("orders", data_source="bench")
     assert orders is not None
-    assert {m.name: m.formula for m in orders.measures}["aov"] == "sum(amount) / count(*)"
-    monthly = await storage.get_model("monthly_rev", data_source="bench")
+    assert "aov" in {m.name for m in orders.metrics}
+    monthly = await storage.get_dataset("monthly_rev", data_source="bench")
     assert monthly is not None
     assert monthly.source_queries
 
 
-async def test_help_memories_seeded(built: BuiltDataset):
+async def test_no_help_memories(built: BuiltDataset):
     storage = YAMLStorage(base_dir=str(built.store_dir))
-    memory = await storage.get_memory_row("help.intro")
-    assert memory is not None
+    assert await storage.get_memory_row("help.intro") is None
+    assert not [m for m in await storage.list_memories() if m.id.startswith("help")]
+
+
+def test_build_raises_no_deprecation_warning(tmp_path: Path):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecatedInputFutureWarning)
+        build_dataset(tmp_path)
+
+
+def test_deprecated_spelling_fails_the_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    models = tmp_path / "models"
+    shutil.copytree(store_module.MODELS_DIR, models)
+    (models / "legacy_orders.yaml").write_text(LEGACY_DOC)
+    monkeypatch.setattr(store_module, "MODELS_DIR", models)
+    with pytest.raises(Exception, match="legacy_orders"):
+        build_dataset(tmp_path / "out")
+
+
+def query_args(query: dict) -> dict:
+    return {"query": query, "format": "json"}
+
+
+def rows_of(res: CallToolResult) -> list[dict]:
+    payload = json.loads(text_of(res))
+    return payload["data"] if isinstance(payload, dict) else payload
 
 
 async def test_store_copy_loads_and_answers(built: BuiltDataset, tmp_path: Path):
@@ -130,22 +156,20 @@ async def test_store_copy_loads_and_answers(built: BuiltDataset, tmp_path: Path)
         await session.initialize()
         ds = await session.call_tool("list_datasources", {})
         assert "bench" in text_of(ds)
-        summary = await session.call_tool("models_summary", {"datasource_name": "bench"})
-        assert not summary.isError
-        for model in MODELS:
-            assert f"`{model}`" in text_of(summary)
+        summary = await session.call_tool("datasets_summary", {"datasource_name": "bench"})
+        assert not summary.is_error
+        for dataset in DATASETS:
+            assert f"`{dataset}`" in text_of(summary), dataset
         res = await session.call_tool(
-            "query",
-            {
-                "query": {"source_model": "orders", "measures": [{"formula": "count(*)", "name": "n"}]},
-                "format": "json",
-            },
+            "query", query_args({"population": "orders", "metrics": [{"metric": "count(orders.*)", "alias": "n"}]})
         )
-        assert not res.isError, text_of(res)
-        payload = json.loads(text_of(res))
-        data = payload["data"] if isinstance(payload, dict) else payload
+        assert not res.is_error, text_of(res)
+        data = rows_of(res)
         assert data
         assert next(iter(data[0].values())) > 0
+        help_intro = await session.call_tool("inspect", {"entity_type": "help", "reference": ["help:intro"]})
+        assert not help_intro.is_error, text_of(help_intro)
+        assert "help:intro" in text_of(help_intro)
 
 
 def test_rebuild_drops_stale_store_files(tmp_path: Path):

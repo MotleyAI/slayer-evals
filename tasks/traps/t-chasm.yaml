@@ -16,7 +16,7 @@ truth_sql: |
   from g
   left join o on o.region is not distinct from g.region
   left join rt on rt.region is not distinct from g.region
-slayer_query: {"query": {"source_model": "customers", "dimensions": ["regions.name"], "measures": [{"formula": "sum(orders.amount)", "name": "ordered"}, {"formula": "sum(returns.amount)", "name": "returned"}]}}
+slayer_query: {"query": {"population": "customers", "metrics": [{"metric": "sum(orders.amount)", "alias": "ordered"}, {"metric": "sum(returns.amount)", "alias": "returned"}], "dimensions": ["regions.name"]}}
 naive_sql: |
   select r.name as region, sum(o.amount) as ordered, sum(rt.amount) as returned
   from customers c

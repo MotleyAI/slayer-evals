@@ -1,16 +1,17 @@
 {
+ "slayer_version": "2.5.0",
  "tool": "query",
  "args": {
   "query": {
-   "source_model": "orders",
-   "measures": [
+   "population": "orders",
+   "metrics": [
     {
-     "formula": "sum(nope)",
-     "name": "total_v"
+     "metric": "sum(orders.nope)",
+     "alias": "total_v"
     }
    ]
   }
  },
  "is_error": true,
- "text": "Error executing tool query: UnknownReferenceError: Cannot resolve reference 'nope'.\n  scope: ModelScope: model 'orders' columns: ['id', 'customer_id', 'amount', 'status', 'order_date']"
+ "text": "Error executing tool query: UnknownReferenceError: Cannot resolve reference 'orders.nope'.\n  scope: DatasetScope: dataset 'orders'\n  suggestion: 'orders.nope' is neither a field nor a saved metric on 'orders'. Fields: ['id', 'customer_id', 'amount', 'status', 'order_date']; saved metrics: ['aov']."
 }

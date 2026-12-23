@@ -8,5 +8,5 @@ truth_sql: |
   from products p, unnest(p.ratings) as u(rating)
   where u.rating is not null
   group by 1
-slayer_query: {"query": {"source_model": "products", "dimensions": ["category"], "measures": [{"formula": "avg(ratings.value)", "name": "avg_rating"}, {"formula": "count(ratings.*)", "name": "n_ratings"}]}}
+slayer_query: {"query": {"population": "products", "metrics": [{"metric": "avg(products.ratings.value)", "alias": "avg_rating"}, {"metric": "count(products.ratings.*)", "alias": "n_ratings"}], "dimensions": ["products.category"]}}
 compare: {keys: [category], values: [avg_rating, n_ratings]}

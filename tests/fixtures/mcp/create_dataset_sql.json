@@ -1,0 +1,21 @@
+{
+ "slayer_version": "2.5.0",
+ "tool": "create_dataset",
+ "args": {
+  "name": "agg_sql",
+  "source": "select customer_id, sum(amount) as rev from orders group by 1",
+  "data_source": "bench",
+  "fields": [
+   {
+    "name": "customer_id",
+    "datatype": "Integer"
+   },
+   {
+    "name": "rev",
+    "datatype": "Float"
+   }
+  ]
+ },
+ "is_error": false,
+ "text": "Dataset 'agg_sql' created."
+}

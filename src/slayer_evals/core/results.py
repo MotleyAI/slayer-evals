@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field
 from slayer_evals.core.datasets import Dataset
 from slayer_evals.core.trace import EndReason, Profile, Usage
 
+StruggleSignal = Literal["help_before_query", "repeated_error", "assembled_answer", "long_exploration"]
+
 RunMode = Literal["repeat", "until-pass"]
 AuthMode = Literal["subscription", "api-key"]
 
@@ -17,6 +19,8 @@ class TraceFlags(BaseModel):
 
     used_python: bool = False
     raw_sql: bool = False
+    # A SLayer `query` with a top-level `sql` statement; not raw SQL.
+    slayer_sql: bool = False
     edited_models: bool = False
     query_errors: bool = False
     several_queries: bool = False
@@ -37,6 +41,24 @@ class Verdict(BaseModel):
         return self.correct and self.single_query
 
 
+class TrialMeasures(BaseModel):
+    """What a trial cost and where it struggled, read off its trace."""
+
+    turns: int = 0
+    calls_per_tool: dict[str, int] = Field(default_factory=dict)
+    failed_queries_before_success: int = 0
+    # 1-based call indices.
+    first_success_call: int | None = None
+    help_reads: int = 0
+    help_reads_before_query: int = 0
+    argument_errors: int = 0
+    slayer_errors: int = 0
+    first_correct_call: int | None = None
+    first_correct_s: float | None = None
+    total_tokens: int = 0
+    signals: list[StruggleSignal] = Field(default_factory=list)
+
+
 class TrialResult(BaseModel):
     task_id: str
     # Absent in result lines written before datasets existed.
@@ -52,10 +74,22 @@ class TrialResult(BaseModel):
     cost_usd: float | None = None
     duration_s: float = 0.0
     xfail: str | None = None
+    measures: TrialMeasures | None = None
 
     @property
     def passed(self) -> bool:
         return self.verdict is not None and self.verdict.passed
+
+
+class ServedSurface(BaseModel):
+    """The tool surface one MCP server served a profile."""
+
+    profile: Profile
+    server: str
+    tools: int
+    tool_list_chars: int
+    instructions_chars: int
+    tool_names: list[str] = Field(default_factory=list)
 
 
 class RunMetadata(BaseModel):
@@ -71,3 +105,5 @@ class RunMetadata(BaseModel):
     started_at: dt.datetime
     motley_url: str | None = None
     motley_server_info: str | None = None
+    tool_search: bool = True
+    surfaces: list[ServedSurface] = Field(default_factory=list)

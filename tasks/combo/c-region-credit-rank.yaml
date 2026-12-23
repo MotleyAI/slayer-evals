@@ -10,5 +10,5 @@ truth_sql: |
              from customers c join regions r on r.id = c.region_id group by 1)
   select o.region, o.revenue, rank() over (order by o.revenue desc) as revenue_rank, c.total_credit
   from o left join c using (region)
-slayer_query: {"query": {"source_model": "orders", "dimensions": ["customers.regions.name"], "measures": [{"formula": "sum(amount)", "name": "revenue"}, {"formula": "rank(sum(amount), direction='desc')", "name": "revenue_rank"}, {"formula": "sum(customers.credit)", "name": "total_credit"}], "filters": ["customers.regions.name is not null"]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}, {"metric": "rank(sum(orders.amount), direction='desc')", "alias": "revenue_rank"}, {"metric": "sum(customers.credit)", "alias": "total_credit"}], "dimensions": ["customers.regions.name"], "filters": ["customers.regions.name is not null"]}}
 compare: {keys: [region], values: [revenue, revenue_rank, total_credit]}

@@ -9,5 +9,5 @@ truth_sql: |
   select case when c.total > 2000 then 'high' else 'other' end as band, sum(o.amount) as revenue
   from orders o left join c on o.customer_id = c.customer_id
   group by 1
-slayer_query: {"query": {"source_model": "orders", "dimensions": [{"expression": "iif(sum(amount, partition_by=customer_id) > 2000, 'high', 'other')", "name": "band"}], "measures": [{"formula": "sum(amount)", "name": "revenue"}]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}], "dimensions": [{"field": "iif(sum(orders.amount, partition_by=orders.customer_id) > 2000, 'high', 'other')", "alias": "band"}]}}
 compare: {keys: [band], values: [revenue]}

@@ -1,5 +1,7 @@
 name: regions
-sql_table: regions
-columns:
-  - {name: id, type: number, primary_key: true}
-  - {name: name, type: string}
+source: regions
+primary_key:
+- id
+fields:
+- {name: id, datatype: Float}
+- {name: name}

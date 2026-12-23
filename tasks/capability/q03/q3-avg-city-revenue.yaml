@@ -9,5 +9,5 @@ truth_sql: |
   select region, avg(rev) as avg_city_revenue
   from (select region, city, sum(amount) as rev from orders_flat where city is not null group by 1, 2)
   group by 1
-slayer_query: {"query": {"source_model": "orders_flat", "dimensions": ["region"], "measures": [{"formula": "avg(sum(amount, partition_by=[region, city]))", "name": "avg_city_revenue"}], "filters": ["city is not null"]}}
+slayer_query: {"query": {"population": "orders_flat", "metrics": [{"metric": "avg(sum(orders_flat.amount, partition_by=[orders_flat.region, orders_flat.city]))", "alias": "avg_city_revenue"}], "dimensions": ["orders_flat.region"], "filters": ["orders_flat.city is not null"]}}
 compare: {keys: [region], values: [avg_city_revenue]}

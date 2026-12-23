@@ -7,7 +7,7 @@ truth_sql: |
   select region, sum(amount) / (select sum(amount) from orders where status = 'ok') as share
   from orders_flat where status = 'ok'
   group by 1
-slayer_query: {"query": {"source_model": "orders_flat", "dimensions": ["region"], "measures": [{"formula": "sum(amount) / sum(amount, partition_by=[])", "name": "share"}], "filters": ["status == 'ok'"]}}
+slayer_query: {"query": {"population": "orders_flat", "metrics": [{"metric": "sum(orders_flat.amount) / sum(orders_flat.amount, partition_by=[])", "alias": "share"}], "dimensions": ["orders_flat.region"], "filters": ["orders_flat.status = 'ok'"]}}
 naive_sql: |
   select region, sum(amount) / (select sum(amount) from orders) as share
   from orders_flat where status = 'ok'
