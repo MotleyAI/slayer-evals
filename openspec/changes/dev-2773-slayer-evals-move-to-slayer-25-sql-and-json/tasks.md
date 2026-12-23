@@ -1,13 +1,13 @@
 ## 1. Tests first (pr-tests stage)
 
-- [ ] 1.1 Pin bump only (`motley-slayer = "2.5.0"`, lock re-resolved to mcp ≥ 2.3 with `httpx2`, `packaging` added).
+- [x] 1.1 Pin bump only (`motley-slayer = "2.5.0"`, lock re-resolved to mcp ≥ 2.3 with `httpx2`, `packaging` added).
   Then migrate the test fakes and helpers to mcp 2.x, so the suite can collect:
   - `FastMCP` → `MCPServer` in `tests/fake_motley.py` and `tests/test_runner.py`;
   - `.isError` → `.is_error`;
   - `tests/helpers.py` reads the tool list through the public mcp 2 API.
 
   Verify: `pytest --collect-only` collects every test file.
-- [ ] 1.2 Recapture `tests/fixtures/mcp/*.json` from a live 2.5 `slayer mcp` on the built store:
+- [x] 1.2 Recapture `tests/fixtures/mcp/*.json` from a live 2.5 `slayer mcp` on the built store:
   - `tool_names.json` and `datasets_summary` (in place of `models_summary.json`);
   - the create fixtures;
   - every `query_*` capture.
@@ -16,14 +16,14 @@
   validation error and a semantic SLayer error, each to pin the argument-error classifier. Keep one legacy 1.8.5
   result/trace pair as a load-and-render fixture. Verify: the fixtures parse as JSON and come from 2.5 (the server
   version is recorded in each capture's metadata).
-- [ ] 1.3 `tests/test_core_schemas.py` / `test_task_format.py`:
+- [x] 1.3 `tests/test_core_schemas.py` / `test_task_format.py`:
   - `now` loads, and `agent_prompt` reads "Today is Thursday, 15 January 2026. …";
   - a malformed `now` is rejected;
   - nine profiles, each with its server arguments;
   - old trace, result and metadata JSON (without the new fields) load with the defaults of design decision 21.
 
   Verify: the new tests fail before implementation.
-- [ ] 1.4 `tests/test_agent_options.py`:
+- [x] 1.4 `tests/test_agent_options.py`:
   - argv per profile (no flavour arguments, `--flavor sql`, `--flavor json`), built by the one shared builder;
   - `SLAYER_NOW` only for pinned trials, with a host `SLAYER_NOW` ignored;
   - `ENABLE_TOOL_SEARCH` pinned true/false against an opposite host value;
@@ -31,7 +31,7 @@
   - the tool sets of all nine profiles.
 
   Verify: the new tests fail before implementation.
-- [ ] 1.5 `tests/test_agent_trace.py` / `test_agent_run.py`:
+- [x] 1.5 `tests/test_agent_trace.py` / `test_agent_run.py`:
   - per-turn usage, de-duplicated by message id;
   - a call's turn index;
   - `result_tokens` for a multi-call turn (split by result length), all-empty results (equal split), a shrinking
@@ -40,7 +40,7 @@
     when no result arrives.
 
   Verify: the new tests fail before implementation.
-- [ ] 1.6 `tests/test_flags.py`:
+- [x] 1.6 `tests/test_flags.py`:
   - every scenario of the grading delta's Trace flags;
   - a table-name `source` is not raw SQL;
   - a query `source` is raw SQL;
@@ -51,7 +51,7 @@
   - `create_dataset`/`edit_dataset` (and the pre-2.0 names) set `edited_models`.
 
   Verify: the new tests fail before implementation.
-- [ ] 1.7 New `tests/test_measures.py`, for every Trial measures scenario:
+- [x] 1.7 New `tests/test_measures.py`, for every Trial measures scenario:
   - failed queries before the first success;
   - help reads: a list counts each topic, a listing counts once, and help reads before the first query; the Motley
     `memory:help.*` reads; zero in `sql+python`;
@@ -62,7 +62,7 @@
   - `auto_fail` measures.
 
   Verify: the new tests fail before implementation.
-- [ ] 1.8 `tests/test_runner.py` / `test_motley_runner.py` / `test_cli.py`:
+- [x] 1.8 `tests/test_runner.py` / `test_motley_runner.py` / `test_cli.py`:
   - one probe per distinct argv;
   - a probe failure aborts the run before any trial, naming every profile on that argv and carrying the stderr
     tail, with no results written;
@@ -75,7 +75,7 @@
   - measures appear on the results lines.
 
   Verify: the new tests fail before implementation.
-- [ ] 1.9 `tests/test_report.py`, for every Run report scenario:
+- [x] 1.9 `tests/test_report.py`, for every Run report scenario:
   - c/s/b cells, the suite and pitfall pivots with an **all** row, and uneven trial counts;
   - the tokens pivot, including "—" without passes;
   - tool search and the served-surface table, present and absent;
@@ -86,7 +86,7 @@
   - the legacy fixture rendering.
 
   Verify: the new tests fail before implementation.
-- [ ] 1.10 `tests/test_task_proofs.py` / `test_task_suite.py` / `test_store.py` / `test_jaffle_dataset.py`:
+- [x] 1.10 `tests/test_task_proofs.py` / `test_task_suite.py` / `test_store.py` / `test_jaffle_dataset.py`:
   - proofs on the pinned clock, with a host `SLAYER_NOW` unchanged afterwards;
   - the error kind read under the tool-error wrappers (`TimeDimensionFieldError`);
   - a `deprecated_input` warning fails the proof;
@@ -98,10 +98,10 @@
   - `datasets_summary` lists every dataset.
 
   Verify: the new tests fail before implementation.
-- [ ] 1.11 Align the existing tests that pin superseded shapes: the baseline profile set (`tests/test_baseline.py`),
+- [x] 1.11 Align the existing tests that pin superseded shapes: the baseline profile set (`tests/test_baseline.py`),
   the old report table shapes, and the old tool and error names. Each one is an approval request to the user naming
   the file and the change. Verify: the user's approval recorded per file.
-- [ ] 1.12 Codex review of the tests against this plan; fold the findings. Verify: findings resolved with the user.
+- [x] 1.12 Codex review of the tests against this plan; fold the findings. Verify: findings resolved with the user.
 
 ## 2. SLayer 2.5 migration (pr-implement)
 

@@ -139,7 +139,7 @@ def test_every_shape_parses_alike():
 @pytest.mark.parametrize(
     ("name", "kind"),
     [
-        ("query_error_granularity", "TimeDimensionColumnError"),
+        ("query_error_granularity", "TimeDimensionFieldError"),
         ("query_error_reaggregation", "ReaggregationError"),
         ("query_error_unknown_column", "UnknownReferenceError"),
     ],

@@ -1,8 +1,10 @@
 """Runner: selection, run modes, isolation, blind agents, SLayer override, run output."""
 
+import asyncio
 import importlib.metadata
 import json
 import os
+import re
 import sys
 import time
 from collections import Counter
@@ -12,21 +14,25 @@ from typing import Any
 import claude_agent_sdk
 import duckdb
 import pytest
+from mcp import Client, StdioServerParameters
 from pydantic import ValidationError
 
+import slayer_evals.runner as runner_pkg
 import slayer_evals.runner.run as run_module
-from slayer_evals.core import DATASET_SPECS, RunMetadata, Trace, TrialResult
+from slayer_evals.agents.claude import AnswerCollector, ClaudeAgent
+from slayer_evals.core import DATASET_SPECS, PROFILES, Profile, RunMetadata, Trace, TrialResult
 from slayer_evals.dataset import BuiltDataset, jaffle_rules
 from slayer_evals.runner import AuthError, RunConfig, run_benchmark, select_tasks
 from tests.fake_agents import SLEEPER_PID, STATE_ENV, TRANSCRIPT_TAG, recorded_runs
-from tests.helpers import REPO, make_jaffle_task, make_task, write_task
+from tests.fake_sdk import make_input
+from tests.helpers import REPO, list_sdk_tools, make_jaffle_task, make_task, servers_of, write_task
 
 FAKE = "tests.fake_agents:ScriptedAgent"
 ENV = {"ANTHROPIC_API_KEY": "sk-ant-api-test"}
 SECRET_SQL = "select 7.0 as v -- secret truth marker"
 
 
-SLAYER_QUERY = {"query": {"source_model": "orders", "measures": [{"formula": "sum(amount)", "name": "v"}]}}
+SLAYER_QUERY = {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "v"}]}}
 
 
 def task_doc(tid: str, row: str | list[str], prompt: str, truth: str = "select 7.0 as v", **kw: Any) -> dict[str, Any]:
@@ -320,7 +326,7 @@ def test_agent_sees_nothing_of_a_trap(tmp_path: Path, built: BuiltDataset, env: 
         "ANSWER 7",
         truth=SECRET_SQL,
         naive_sql="select 8.0 as v -- secret naive marker",
-        slayer_query={"query": {"source_model": "secret_model_marker"}},
+        slayer_query={"query": {"population": "secret_model_marker"}},
         compare={"values": ["v"], "null_as_zero": True},
     )
     run_benchmark(config(tmp_path, built, tasks_dir_with(tmp_path, trap), profiles=["sql+python"]), environ=ENV)
@@ -385,9 +391,8 @@ def test_credentials_not_in_a_file_named_on_the_trial_command_line(tmp_path: Pat
 
 FAKE_SLAYER = """
 import sys
-from mcp.server.fastmcp import FastMCP
-server = FastMCP("SLayer")
-server._mcp_server.version = "9.9.9-local"
+from mcp.server.mcpserver import MCPServer
+server = MCPServer("SLayer", version="9.9.9-local")
 server.run()
 """
 
@@ -408,7 +413,7 @@ def test_run_output(tmp_path: Path, built: BuiltDataset, env: Path):
     td = tasks_dir_with(
         tmp_path,
         task_doc("a", "Q1", "ANSWER 7"),
-        task_doc("x", "Q20", "ANSWER 7", xfail={"issue": "DEV-2058", "reason": "clock"}),
+        task_doc("x", "Q20", "ANSWER 7", xfail={"issue": "DEV-1", "reason": "clock"}),
     )
     run_dir = run_benchmark(config(tmp_path, built, td, n=1), environ=ENV)
     assert run_dir.parent == tmp_path / "runs"
@@ -425,7 +430,7 @@ def test_run_output(tmp_path: Path, built: BuiltDataset, env: Path):
     assert {r.slayer_version for r in rs.values()} == {md.slayer_version}
     for line in (run_dir / "results.jsonl").read_text().splitlines():
         assert json.loads(line)["slayer_version"] == md.slayer_version
-    assert rs["x"].xfail == "DEV-2058"
+    assert rs["x"].xfail == "DEV-1"
     assert rs["a"].xfail is None
     for r in rs.values():
         assert r.covers in (["Q1"], ["Q20"])
@@ -551,3 +556,227 @@ def test_truth_on_each_tasks_dataset(tmp_path: Path, built: BuiltDataset, built_
     )
     rs = results(run_benchmark(config(tmp_path, built, td), environ=ENV))
     assert sorted((r.task_id, r.passed) for r in rs) == [("a", True), ("j-a", True)]
+
+
+# Profiles, tool search, the SLayer probe and served surfaces
+
+FLAVOURED: list[Profile] = ["slayer-sql", "slayer-sql+python", "slayer-json", "slayer-json+python"]
+PROBE_INSTRUCTIONS = "Fake SLayer for probe tests."
+RECORDING_SLAYER = """
+import json, os, sys
+from mcp.server.mcpserver import MCPServer
+with open({record!r}, "a") as f:
+    f.write(json.dumps({{"argv": sys.argv[1:], "env": dict(os.environ)}}) + "\\n")
+if {reject!r} and "--flavor" in sys.argv:
+    sys.stderr.write("slayer: error: unrecognized arguments: --flavor\\n")
+    sys.exit(2)
+server = MCPServer("SLayer", version="9.9.9-probe", instructions={instructions!r})
+
+
+@server.tool()
+def query(query: str) -> str:
+    \"\"\"Run a query.\"\"\"
+    return query
+
+
+@server.tool()
+def inspect(reference: str) -> str:
+    \"\"\"Describe a dataset.\"\"\"
+    return reference
+
+
+server.run()
+"""
+
+
+def recording_slayer(tmp_path: Path, reject_flavor: bool = False) -> tuple[list[str], Path]:
+    """A fake `slayer` command recording each launch's argv and env; returns (command, record file)."""
+    record = tmp_path / "slayer-launches.jsonl"
+    script = tmp_path / "recording_slayer.py"
+    script.write_text(
+        RECORDING_SLAYER.format(record=str(record), reject=reject_flavor, instructions=PROBE_INSTRUCTIONS)
+    )
+    return [sys.executable, str(script)], record
+
+
+def launches(record: Path) -> list[dict[str, Any]]:
+    return [json.loads(x) for x in record.read_text().splitlines()] if record.exists() else []
+
+
+def tool_list_chars(tools: list[Any]) -> int:
+    return sum(
+        len(
+            json.dumps(
+                {"name": t.name, "description": t.description, "inputSchema": t.input_schema}, separators=(",", ":")
+            )
+        )
+        for t in tools
+    )
+
+
+async def _stdio_tools(command: list[str], store: Path) -> list[Any]:
+    params = StdioServerParameters(command=command[0], args=[*command[1:], "mcp", "--storage", str(store)])
+    async with Client(params) as client:
+        return list((await client.list_tools()).tools)
+
+
+async def _sdk_tools(server_config: Any) -> list[Any]:
+    async with Client(server_config["instance"]) as client:
+        return list((await client.list_tools()).tools)
+
+
+def bench_server_of(tmp_path: Path, profile: Profile) -> Any:
+    inp = make_input(tmp_path / f"bench-{profile}", profile=profile)
+    config_dir = tmp_path / f"cfg-{profile}"
+    config_dir.mkdir()
+    opts = ClaudeAgent(model="claude-opus-5-5").build_options(inp, config_dir=config_dir, collector=AnswerCollector())
+    return servers_of(opts)["bench"]
+
+
+def metadata_json(run_dir: Path) -> dict[str, Any]:
+    return json.loads((run_dir / "metadata.json").read_text())
+
+
+def test_flavoured_profiles_are_selectable():
+    assert RunConfig(profiles=FLAVOURED).profiles == FLAVOURED
+    assert RunConfig(profiles=list(PROFILES)).profiles == list(PROFILES)
+
+
+def test_tool_search_defaults_on():
+    assert RunConfig().tool_search is True
+
+
+@pytest.mark.parametrize("tool_search", [True, False])
+def test_tool_search_reaches_trials_and_metadata(tmp_path: Path, built: BuiltDataset, env: Path, tool_search: bool):
+    td = tasks_dir_with(tmp_path, task_doc("a", "Q1", "ANSWER 7"), task_doc("b", "Q4", "ANSWER 7"))
+    cfg = config(tmp_path, built, td, profiles=["slayer", "sql+python"], tool_search=tool_search)
+    run_dir = run_benchmark(cfg, environ=ENV)
+    runs = recorded_runs(env)
+    assert len(runs) == 4
+    assert {r["input"]["env"].get("tool_search") for r in runs} == {tool_search}
+    assert metadata_json(run_dir)["tool_search"] is tool_search
+
+
+def test_run_without_tool_search_mode_runs_with_it_on(tmp_path: Path, built: BuiltDataset, env: Path):
+    td = tasks_dir_with(tmp_path, task_doc("a", "Q1", "ANSWER 7"))
+    run_dir = run_benchmark(config(tmp_path, built, td), environ=ENV)
+    assert [r["input"]["env"].get("tool_search") for r in recorded_runs(env)] == [True]
+    assert metadata_json(run_dir)["tool_search"] is True
+
+
+def test_one_probe_per_distinct_server_command(tmp_path: Path, built: BuiltDataset, env: Path):
+    command, record = recording_slayer(tmp_path)
+    td = tasks_dir_with(tmp_path, task_doc("a", "Q1", "ANSWER 7"))
+    cfg = config(tmp_path, built, td, profiles=["slayer", "slayer+python", "slayer-json"], slayer_command=command)
+    run_benchmark(cfg, environ=ENV)
+    argvs = sorted((x["argv"] for x in launches(record)), key=len)
+    assert len(argvs) == 2
+    assert argvs[0][:2] == ["mcp", "--storage"]
+    assert len(argvs[0]) == 3
+    assert argvs[1][:2] == ["mcp", "--storage"]
+    assert argvs[1][3:] == ["--flavor", "json"]
+
+
+def test_unsupported_server_arguments_stop_the_run(tmp_path: Path, built: BuiltDataset, env: Path):
+    command, record = recording_slayer(tmp_path, reject_flavor=True)
+    td = tasks_dir_with(tmp_path, task_doc("a", "Q1", "ANSWER 7"))
+    profiles: list[Profile] = ["slayer", "slayer-sql", "slayer-sql+python"]
+    cfg = config(tmp_path, built, td, profiles=profiles, slayer_command=command)
+    with pytest.raises(runner_pkg.SlayerProbeError) as exc:
+        run_benchmark(cfg, environ=ENV)
+    message = str(exc.value)
+    assert "slayer-sql+python" in message
+    assert re.search(r"slayer-sql(?!\+)", message)
+    assert "unrecognized arguments: --flavor" in message
+    assert recorded_runs(env) == []
+    assert not list((tmp_path / "runs").glob("*/results.jsonl"))
+    assert any("--flavor" in x["argv"] for x in launches(record))
+
+
+def test_host_clock_does_not_reach_the_probe(
+    tmp_path: Path, built: BuiltDataset, env: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("SLAYER_NOW", "2024-07-04")
+    command, record = recording_slayer(tmp_path)
+    td = tasks_dir_with(tmp_path, task_doc("a", "Q1", "ANSWER 7"))
+    cfg = config(tmp_path, built, td, profiles=["slayer", "slayer-json"], slayer_command=command)
+    run_benchmark(cfg, environ=ENV)
+    probes = launches(record)
+    assert len(probes) == 2
+    assert all("SLAYER_NOW" not in p["env"] for p in probes)
+
+
+def test_served_surfaces_recorded(tmp_path: Path, built: BuiltDataset, env: Path):
+    command, _ = recording_slayer(tmp_path)
+    td = tasks_dir_with(tmp_path, task_doc("a", "Q1", "ANSWER 7"))
+    cfg = config(tmp_path, built, td, profiles=["slayer", "sql+python"], slayer_command=command)
+    run_dir = run_benchmark(cfg, environ=ENV)
+    surfaces = {(s["profile"], s["server"]): s for s in metadata_json(run_dir)["surfaces"]}
+    assert set(surfaces) == {("slayer", "slayer"), ("slayer", "bench"), ("sql+python", "bench")}
+    store = tmp_path / "probe-store"
+    store.mkdir()
+    slayer_tools = asyncio.run(_stdio_tools(command, store))
+    slayer = surfaces[("slayer", "slayer")]
+    assert slayer["tools"] == len(slayer_tools) == 2
+    assert slayer["tool_list_chars"] == tool_list_chars(slayer_tools)
+    assert slayer["instructions_chars"] == len(PROBE_INSTRUCTIONS)
+    assert sorted(slayer["tool_names"]) == ["inspect", "query"]
+    for profile in ("slayer", "sql+python"):
+        bench = surfaces[(profile, "bench")]
+        server = bench_server_of(tmp_path, profile)
+        tools = asyncio.run(_sdk_tools(server))
+        assert sorted(bench["tool_names"]) == asyncio.run(list_sdk_tools(server)), profile
+        assert bench["tools"] == len(tools)
+        assert bench["tool_list_chars"] == tool_list_chars(tools)
+        assert bench["instructions_chars"] == 0
+
+
+def test_pinned_now_reaches_the_agent_prompt_and_env(tmp_path: Path, built: BuiltDataset, env: Path):
+    td = tasks_dir_with(
+        tmp_path,
+        task_doc("pinned", "Q20", "Revenue last month?\nANSWER 7", now="2026-01-15"),
+        task_doc("plain", "Q1", "ANSWER 7"),
+    )
+    run_dir = run_benchmark(config(tmp_path, built, td), environ=ENV)
+    by_prompt = {r["input"]["prompt"]: r["input"]["env"] for r in recorded_runs(env)}
+    assert set(by_prompt) == {"Today is Thursday, 15 January 2026. Revenue last month?\nANSWER 7", "ANSWER 7"}
+    assert by_prompt["Today is Thursday, 15 January 2026. Revenue last month?\nANSWER 7"]["now"] == "2026-01-15"
+    assert by_prompt["ANSWER 7"]["now"] is None
+    assert all(r.passed for r in results(run_dir))
+
+
+def test_results_carry_the_measures(tmp_path: Path, built: BuiltDataset, env: Path):
+    td = tasks_dir_with(tmp_path, task_doc("a", "Q1", "ANSWER 7"))
+    run_dir = run_benchmark(config(tmp_path, built, td), environ=ENV)
+    (line,) = [json.loads(x) for x in (run_dir / "results.jsonl").read_text().splitlines()]
+    measures = line["measures"]
+    assert measures["turns"] == 2
+    assert measures["calls_per_tool"] == {"query": 1}
+    assert measures["failed_queries_before_success"] == 0
+    assert measures["first_success_call"] == 1
+    assert measures["first_correct_call"] == 1
+    assert measures["first_correct_s"] is None
+    assert measures["signals"] == []
+
+
+def test_auto_failed_trial_has_empty_measures(tmp_path: Path, built: BuiltDataset, env: Path):
+    td = saved_task(tmp_path)
+    cfg = config(tmp_path, built, td, profiles=["sql+python"], task_ids=["q23-saved"])
+    (line,) = [json.loads(x) for x in (run_benchmark(cfg, environ=ENV) / "results.jsonl").read_text().splitlines()]
+    assert line["end_reason"] == "auto_fail"
+    measures = line["measures"]
+    assert (measures["turns"], measures["calls_per_tool"], measures["help_reads"]) == (0, {}, 0)
+    assert (measures["argument_errors"], measures["slayer_errors"], measures["total_tokens"]) == (0, 0, 0)
+    assert (measures["first_correct_call"], measures["first_success_call"], measures["signals"]) == (None, None, [])
+
+
+def test_old_run_files_load():
+    fixture = REPO / "tests" / "fixtures" / "run_repeat"
+    line = (fixture / "results.jsonl").read_text().splitlines()[0]
+    assert "measures" not in json.loads(line)
+    assert TrialResult.model_validate_json(line).measures is None
+    raw = json.loads((fixture / "metadata.json").read_text())
+    assert "tool_search" not in raw and "surfaces" not in raw
+    md = RunMetadata.model_validate(raw)
+    assert md.tool_search is True
+    assert md.surfaces == []

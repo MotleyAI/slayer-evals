@@ -1,0 +1,16 @@
+{
+ "slayer_version": "2.5.0",
+ "tool": "query",
+ "args": {
+  "query": {
+   "population": "orders",
+   "metrics": [
+    {
+     "bogus_key": "count(orders.*)"
+    }
+   ]
+  }
+ },
+ "is_error": true,
+ "text": "Error executing tool query: 1 validation error for ValidatorCallable\nobject.metrics.0\n  Value error, Unknown key 'bogus_key'; a query metric entry takes `metric`, `alias`, `label`, `description`, `datatype`, `meta`. [type=value_error]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+}

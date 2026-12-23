@@ -4,6 +4,7 @@ import json
 
 from claude_agent_sdk import AssistantMessage, ToolResultBlock, ToolUseBlock, UserMessage
 
+from slayer_evals import core
 from slayer_evals.agents.claude import normalize_messages
 from slayer_evals.core import AuditEvent, PythonAudit, Trace
 from tests.fake_sdk import result_message, text_turn, tool_result, tool_use, turn_usage
@@ -13,24 +14,24 @@ from tests.helpers import mcp_fixture
 def test_tool_calls_normalized():
     ok = mcp_fixture("query_markdown")
     err = mcp_fixture("query_error_granularity")
-    created = mcp_fixture("create_model_from_query")
+    created = mcp_fixture("create_dataset_from_query")
     msgs = [
         tool_use("a", "mcp__slayer__query", ok["args"], message_id="m1"),
         tool_result("a", ok["text"]),
         tool_use("b", "mcp__slayer__query", err["args"], message_id="m2"),
         tool_result("b", err["text"], is_error=True),
-        tool_use("c", "mcp__slayer__create_model", created["args"], message_id="m3"),
+        tool_use("c", "mcp__slayer__create_dataset", created["args"], message_id="m3"),
         tool_result("c", created["text"], as_list=False),
         result_message(),
     ]
     trace = normalize_messages(msgs, end_reason="submitted")
-    assert [c.tool for c in trace.calls] == ["query", "query", "create_model"]
+    assert [c.tool for c in trace.calls] == ["query", "query", "create_dataset"]
     q, e, c = trace.calls
     assert q.args == ok["args"]
     assert q.result_text == ok["text"]
     assert not q.is_error
     assert q.parsed is not None
-    assert "orders_flat.region_total" in q.parsed.columns
+    assert "region_total" in q.parsed.columns
     assert e.is_error
     assert e.result_text == err["text"]
     assert c.parsed is None
@@ -162,3 +163,97 @@ def test_python_output_not_parsed():
 def test_profile_recorded():
     trace = normalize_messages([], end_reason="error", profile="sql+python")
     assert trace.profile == "sql+python"
+
+
+def prompt_usage(prompt: int) -> dict[str, int]:
+    """A turn's usage whose prompt (input + cache read + cache write) is `prompt` tokens."""
+    return turn_usage(inp=prompt // 10, out=7, read=prompt - prompt // 10 - 5, write=5)
+
+
+def use(tid: str, mid: str, prompt: int, name: str = "mcp__slayer__query") -> AssistantMessage:
+    return tool_use(tid, name, {"query": tid}, message_id=mid, usage=prompt_usage(prompt))
+
+
+def test_turn_usage_deduplicated_by_message_id():
+    msgs = [
+        use("a", "m1", 800),
+        tool_result("a", "x"),
+        use("b", "m2", 1000),
+        use("c", "m2", 1000),
+        tool_result("b", "y"),
+        tool_result("c", "z"),
+        text_turn("done", message_id="m3", usage=prompt_usage(1400)),
+        result_message(),
+    ]
+    trace = normalize_messages(msgs, end_reason="submitted")
+    assert trace.turn_usage == [
+        core.TurnUsage(input_tokens=80, cache_read_tokens=715, cache_write_tokens=5),
+        core.TurnUsage(input_tokens=100, cache_read_tokens=895, cache_write_tokens=5),
+        core.TurnUsage(input_tokens=140, cache_read_tokens=1255, cache_write_tokens=5),
+    ]
+    assert [c.turn for c in trace.calls] == [1, 2, 2]
+    assert trace.usage.output_tokens == 200
+
+
+def test_calls_carry_their_turn():
+    msgs = [use("a", "m1", 500), tool_result("a", "x"), use("b", "m2", 600), use("c", "m2", 600)]
+    trace = normalize_messages(msgs, end_reason="timeout")
+    assert len(trace.turn_usage) == 2
+    assert [c.turn for c in trace.calls] == [1, 2, 2]
+
+
+def test_result_tokens_split_by_result_length():
+    msgs = [
+        use("a", "m1", 800),
+        tool_result("a", "x" * 50),
+        use("b", "m2", 1000),
+        use("c", "m2", 1000),
+        tool_result("b", "y" * 300),
+        tool_result("c", "z" * 100),
+        text_turn("done", message_id="m3", usage=prompt_usage(1400)),
+    ]
+    a, b, c = normalize_messages(msgs, end_reason="submitted").calls
+    assert (a.result_tokens, b.result_tokens, c.result_tokens) == (200, 300, 100)
+
+
+def test_result_tokens_split_equally_between_empty_results():
+    msgs = [
+        use("b", "m1", 1000),
+        use("c", "m1", 1000),
+        tool_result("b", ""),
+        tool_result("c", ""),
+        text_turn("done", message_id="m2", usage=prompt_usage(1400)),
+    ]
+    assert [c.result_tokens for c in normalize_messages(msgs, end_reason="submitted").calls] == [200, 200]
+
+
+def test_no_result_tokens_when_the_prompt_does_not_grow():
+    msgs = [
+        use("a", "m1", 1000),
+        tool_result("a", "x" * 10),
+        use("b", "m2", 900),
+        tool_result("b", "y" * 10),
+        use("c", "m3", 900),
+        tool_result("c", "z"),
+    ]
+    a, b, c = normalize_messages(msgs, end_reason="submitted").calls
+    assert (a.result_tokens, b.result_tokens) == (None, None)
+    assert c.result_tokens is None
+
+
+def test_no_result_tokens_in_the_last_turn():
+    msgs = [use("a", "m1", 1000), tool_result("a", "x"), use("b", "m2", 1300), tool_result("b", "y" * 99)]
+    a, b = normalize_messages(msgs, end_reason="submitted").calls
+    assert a.result_tokens == 300
+    assert b.result_tokens is None
+
+
+def test_elapsed_time_of_a_call():
+    msgs = [use("a", "m1", 100), tool_result("a", "x"), use("b", "m2", 200)]
+    trace = normalize_messages(msgs, end_reason="timeout", received_s=[1.0, 3.5, 4.0])
+    assert [c.elapsed_s for c in trace.calls] == [3.5, None]
+
+
+def test_no_elapsed_times_without_arrivals():
+    msgs = [use("a", "m1", 100), tool_result("a", "x")]
+    assert normalize_messages(msgs, end_reason="submitted").calls[0].elapsed_s is None

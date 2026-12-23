@@ -9,11 +9,11 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import TextContent
 from pydantic import BaseModel, Field
 from slayer.mcp.server import create_mcp_server
-from slayer.sql.engine_factory import invalidate_engine
+from slayer.database.engine_factory import invalidate_engine
 from slayer.storage.yaml_storage import YAMLStorage
 
 from slayer_evals.core import DATASET_SPECS, Dataset, ParsedResult, Table, Task

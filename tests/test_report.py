@@ -60,36 +60,52 @@ def bare(cell: str) -> str:
     return cell.strip("`* ")
 
 
+CSB = "Correct / single query / both"
+
+
+def split_csb(cell: str) -> dict[str, str]:
+    """A `correct / single query / both` cell as its three counts; blanks when the cell is empty."""
+    parts = cell.split(" / ") if cell else ["", "", ""]
+    return dict(zip(("Correct", "Single query", "Passed"), parts, strict=True))
+
+
 def row_counts(report: str, profile: str, row: str, model: str = MODEL) -> dict[str, str]:
-    rows = table_with(
-        section(report, profile, model),
-        "Row",
-        "Tasks",
-        "Trials",
-        "Correct",
-        "Single query",
-        "Passed",
-        "Raw SQL",
-        "Query errors",
-    )
+    rows = table_with(section(report, profile, model), "Row", "Tasks", "Trials", CSB, "Raw SQL", "Query errors")
     (match,) = [r for r in rows if r["Row"] == row]
-    return match
+    return {**match, **split_csb(match[CSB])}
 
 
-def suite_counts(report: str, suite: str, profile: str, model: str = MODEL) -> tuple[str, str, str, str]:
-    rows = table_with(report, "Suite", "Profile", "Model", "Trials", "Correct", "Single query", "Passed")
+def block(report: str, title: str) -> str:
+    """The `## <title>` section, up to the next `## ` heading."""
+    lines = report.splitlines()
+    start = lines.index(f"## {title}")
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    return "\n".join(lines[start:end])
+
+
+def pivot_cell(text: str, label: str, key: str, profile: str, model: str | None = MODEL) -> str:
+    """A cell of a pivot whose first column is `label`; `model=None` for a single-model run's headers."""
+    (match,) = [r for r in table_with(text, label, "Trials") if bare(r[label]) == key]
+    return match[f"`{profile}`" + (f" · `{model}`" if model else "")]
+
+
+def suite_cell(report: str, suite: str, profile: str, model: str | None = MODEL) -> str:
+    return pivot_cell(block(report, "Results by suite"), "Suite", suite, profile, model)
+
+
+def suite_trials(report: str, suite: str) -> str:
     (match,) = [
-        r for r in rows if bare(r["Suite"]) == suite and bare(r["Profile"]) == profile and bare(r["Model"]) == model
+        r for r in table_with(block(report, "Results by suite"), "Suite", "Trials") if bare(r["Suite"]) == suite
     ]
-    return match["Trials"], match["Correct"], match["Single query"], match["Passed"]
+    return match["Trials"]
 
 
-def pitfall_counts(report: str, pitfall: str, profile: str, model: str = MODEL) -> tuple[str, str]:
-    rows = table_with(report, "Pitfall", "Profile", "Model", "Trials", "Correct")
-    (match,) = [
-        r for r in rows if bare(r["Pitfall"]) == pitfall and bare(r["Profile"]) == profile and bare(r["Model"]) == model
-    ]
-    return match["Trials"], match["Correct"]
+def headline_suites(report: str) -> set[str]:
+    return {bare(r["Suite"]) for r in table_with(block(report, "Results by suite"), "Suite", "Trials")} - {"all"}
+
+
+def pitfall_cell(report: str, pitfall: str, profile: str, model: str | None = MODEL) -> str:
+    return pivot_cell(report, "Pitfall", pitfall, profile, model)
 
 
 def failures(report: str) -> str:
@@ -111,15 +127,44 @@ def test_metadata(repeat_report: str):
 
 
 def test_headline_suite_table(repeat_report: str):
-    assert suite_counts(repeat_report, "capability", "slayer") == ("9", "9", "6", "6")
-    assert suite_counts(repeat_report, "capability", "slayer+python") == ("6", "6", "5", "5")
-    assert suite_counts(repeat_report, "capability", RAW) == ("9", "5", "4", "4")
-    assert suite_counts(repeat_report, "capability", "slayer", OTHER_MODEL) == ("3", "3", "0", "0")
-    assert suite_counts(repeat_report, "combo", "slayer") == ("3", "3", "3", "3")
-    assert suite_counts(repeat_report, "combo", RAW) == ("3", "1", "1", "1")
-    assert suite_counts(repeat_report, "trap", "slayer") == ("6", "6", "5", "5")
-    assert suite_counts(repeat_report, "trap", "slayer+python") == ("3", "2", "2", "2")
-    assert suite_counts(repeat_report, "trap", RAW) == ("6", "1", "1", "1")
+    assert suite_cell(repeat_report, "capability", "slayer") == "9 / 6 / 6 of 9"
+    assert suite_cell(repeat_report, "capability", "slayer+python") == "6 / 5 / 5 of 6"
+    assert suite_cell(repeat_report, "capability", RAW) == "5 / 4 / 4 of 9"
+    assert suite_cell(repeat_report, "capability", "slayer", OTHER_MODEL) == "3 / 0 / 0 of 3"
+    assert (suite_trials(repeat_report, "combo"), suite_cell(repeat_report, "combo", "slayer")) == ("3", "3 / 3 / 3")
+    assert suite_cell(repeat_report, "combo", RAW) == "1 / 1 / 1"
+    assert suite_cell(repeat_report, "trap", "slayer") == "6 / 5 / 5 of 6"
+    assert suite_cell(repeat_report, "trap", "slayer+python") == "2 / 2 / 2 of 3"
+    assert suite_cell(repeat_report, "trap", RAW) == "1 / 1 / 1 of 6"
+    assert suite_trials(repeat_report, "capability") == "—"
+
+
+def test_headline_suite_table_empty_column(repeat_report: str):
+    assert suite_cell(repeat_report, "capability", "slayer+python", OTHER_MODEL) == "—"
+
+
+def test_headline_suite_table_single_model(tmp_path: Path):
+    run = tmp_path / "run"
+    shutil.copytree(FIXTURES / "run_repeat", run)
+    md = json.loads((run / "metadata.json").read_text())
+    md["models"] = [MODEL]
+    (run / "metadata.json").write_text(json.dumps(md))
+    lines = [
+        x
+        for x in (run / "results.jsonl").read_text().splitlines()
+        if json.loads(x)["model"] == MODEL and json.loads(x)["profile"] != "slayer+python"
+    ]
+    (run / "results.jsonl").write_text("\n".join(lines) + "\n")
+    report = render_report(run)
+    assert suite_trials(report, "capability") == "9"
+    assert suite_cell(report, "capability", "slayer", None) == "9 / 6 / 6"
+    assert suite_cell(report, "capability", RAW, None) == "5 / 4 / 4"
+    assert suite_cell(report, "capability", "slayer+python", None) == "—"
+    assert (suite_trials(report, "all"), suite_cell(report, "all", "slayer", None)) == ("18", "18 / 14 / 14")
+
+
+def test_outcome_cells_explained_once(repeat_report: str):
+    assert repeat_report.count("*correct / single query / both*") == 1
 
 
 def test_headline_comes_first_and_names_correct_as_the_comparison(repeat_report: str):
@@ -129,11 +174,14 @@ def test_headline_comes_first_and_names_correct_as_the_comparison(repeat_report:
 
 
 def test_pitfall_table(repeat_report: str):
-    assert pitfall_counts(repeat_report, "fan_out", "slayer") == ("3", "3")
-    assert pitfall_counts(repeat_report, "fan_out", "slayer+python") == ("3", "2")
-    assert pitfall_counts(repeat_report, "fan_out", RAW) == ("3", "0")
-    assert pitfall_counts(repeat_report, "chasm", "slayer") == ("3", "3")
-    assert pitfall_counts(repeat_report, "chasm", RAW) == ("3", "1")
+    assert pitfall_cell(repeat_report, "fan_out", "slayer") == "3 / 3 / 3"
+    assert pitfall_cell(repeat_report, "fan_out", "slayer+python") == "2 / 2 / 2"
+    assert pitfall_cell(repeat_report, "fan_out", RAW) == "0 / 0 / 0"
+    assert pitfall_cell(repeat_report, "chasm", "slayer") == "3 / 2 / 2"
+    assert pitfall_cell(repeat_report, "chasm", "slayer+python") == "—"
+    assert pitfall_cell(repeat_report, "chasm", RAW) == "1 / 1 / 1"
+    (fan,) = [r for r in table_with(repeat_report, "Pitfall", "Trials") if bare(r["Pitfall"]) == "fan_out"]
+    assert fan["Trials"] == "3"
 
 
 def test_row_counts_per_profile(repeat_report: str):
@@ -180,7 +228,7 @@ def test_one_multi_row_trial(tmp_path: Path):
         counts = row_counts(report, "slayer", row)
         assert (counts["Tasks"], counts["Trials"], counts["Passed"]) == ("1", "1", "1"), row
     assert row_counts(report, "slayer", "Q1")["Trials"] == "0"
-    assert suite_counts(report, "combo", "slayer") == ("1", "1", "1", "1")
+    assert suite_cell(report, "combo", "slayer", None) == "1 / 1 / 1"
 
 
 def test_uncovered_rows(repeat_report: str):
@@ -192,26 +240,28 @@ def test_uncovered_rows(repeat_report: str):
 def test_flag_column_renamed(repeat_report: str):
     assert "SLayer errors" not in repeat_report
     assert "Query errors" in repeat_report
+    assert "Model edits" not in repeat_report
+    assert "Dataset edits" in section(repeat_report, "slayer")
 
 
 def test_repeat_pass_rate(repeat_report: str):
-    tasks = table_with(section(repeat_report, "slayer+python"), "Task", "Suite", "Pass rate", "pass^3")
+    tasks = table_with(section(repeat_report, "slayer+python"), "Task", "Suite", "Trials", CSB, "pass^3")
     q1 = next(r for r in tasks if "q1-a" in r["Task"])
-    assert q1["Pass rate"] == "2/3"
+    assert (q1["Trials"], split_csb(q1[CSB])["Passed"]) == ("3", "2")
     all_pass = next(r for r in tasks if "q4-a" in r["Task"])
-    assert all_pass["Pass rate"] == "3/3"
+    assert (all_pass["Trials"], all_pass[CSB]) == ("3", "3 / 3 / 3")
     assert q1["pass^3"] != all_pass["pass^3"]
-    plain = table_with(section(repeat_report, "slayer"), "Task", "Pass rate", "pass^3")
+    plain = table_with(section(repeat_report, "slayer"), "Task", CSB, "pass^3")
     assert next(r for r in plain if "q1-a" in r["Task"])["pass^3"] == all_pass["pass^3"]
 
 
 def test_task_table_shows_suites(repeat_report: str):
-    tasks = {bare(r["Task"]): r for r in table_with(section(repeat_report, RAW), "Task", "Suite", "Pass rate")}
+    tasks = {bare(r["Task"]): r for r in table_with(section(repeat_report, RAW), "Task", "Suite", CSB)}
     assert bare(tasks["q1-a"]["Suite"]) == "capability"
     assert bare(tasks["c24-a"]["Suite"]) == "combo"
     assert bare(tasks["t1-fan"]["Suite"]) == "trap"
-    assert tasks["q1-a"]["Pass rate"] == "1/3"
-    assert tasks["s23-a"]["Pass rate"] == "0/3"
+    assert split_csb(tasks["q1-a"][CSB])["Passed"] == "1"
+    assert split_csb(tasks["s23-a"][CSB])["Passed"] == "0"
 
 
 def test_models_reported_separately(repeat_report: str):
@@ -225,8 +275,13 @@ def test_xfail_section(repeat_report: str):
     heading = next(i for i, x in enumerate(repeat_report.splitlines()) if x.startswith("#") and "xfail" in x.lower())
     rest = "\n".join(repeat_report.splitlines()[heading:])
     assert "x20" in rest
+    xf = table_with(rest, "Task", "Issue", "Trials", CSB)
+    assert {(r["Profile"], r["Trials"], r[CSB]) for r in xf} == {
+        ("slayer", "3", "0 / 0 / 0"),
+        ("slayer+python", "3", "0 / 0 / 0"),
+    }
     for profile in ("slayer", "slayer+python"):
-        assert all("x20" not in r["Task"] for r in table_with(section(repeat_report, profile), "Task", "Pass rate"))
+        assert all("x20" not in r["Task"] for r in table_with(section(repeat_report, profile), "Task", CSB))
 
 
 def test_totals_count_auto_failed_trials(repeat_report: str):
@@ -242,7 +297,7 @@ def test_failures_listed_with_reasons_and_calls(repeat_report: str):
     text = failures(repeat_report)
     assert "q4-a" in text
     assert "sum(amount)" in text
-    assert text.count("flags: Raw SQL, Model edits, Several queries") == 1
+    assert text.count("flags: Raw SQL, Dataset edits, Several queries") == 1
     assert text.count("no single query returns the answer") >= 6
 
 
@@ -302,11 +357,11 @@ def test_until_pass_report():
     report = render_report(FIXTURES / "run_until_pass")
     assert "pass^" not in report
     assert "Pass rate" not in report
-    tasks = table_with(section(report, "slayer"), "Task", "First try", "Eventual", "Attempts")
+    tasks = table_with(section(report, "slayer"), "Task", "First try", "Eventual", "Attempts", CSB)
     q1 = next(r for r in tasks if "q1-a" in r["Task"])
     q4 = next(r for r in tasks if "q4-a" in r["Task"])
-    assert q1["Attempts"] == "2"
-    assert q4["Attempts"] == "3"
+    assert (q1["Attempts"], q1[CSB]) == ("2", "2 / 1 / 1")
+    assert (q4["Attempts"], q4[CSB]) == ("3", "2 / 0 / 0")
     assert q1["First try"] != q1["Eventual"]
     assert q4["First try"] == q4["Eventual"]
 
@@ -383,7 +438,7 @@ def test_new_rows_in_the_per_row_table(tmp_path: Path):
     q27 = row_counts(report, "slayer", "Q27")
     assert (q26["Feature"], q26["Tasks"], q26["Trials"]) == ("Metrics without a join path", "1", "1")
     assert (q27["Feature"], q27["Tasks"], q27["Trials"]) == ("List columns", "2", "2")
-    assert pitfall_counts(report, "null_element", "slayer") == ("1", "1")
+    assert pitfall_cell(report, "null_element", "slayer", None) == "1 / 1 / 1"
 
 
 MOTLEY_URL = "http://localhost:8000/api/v1/mcp/"
@@ -519,17 +574,18 @@ def mixed_run(tmp_path: Path) -> Path:
 
 def test_jaffle_headline_row(mixed_run: Path):
     report = render_report(mixed_run)
-    assert suite_counts(report, "jaffle", "slayer") == ("2", "1", "1", "1")
-    assert suite_counts(report, "jaffle", RAW) == ("2", "2", "1", "1")
-    assert suite_counts(report, "jaffle", "slayer+python") == ("1", "1", "0", "0")
-    assert suite_counts(report, "jaffle", "slayer", OTHER_MODEL) == ("1", "1", "1", "1")
+    assert suite_cell(report, "jaffle", "slayer") == "1 / 1 / 1 of 2"
+    assert suite_cell(report, "jaffle", RAW) == "2 / 1 / 1 of 2"
+    assert suite_cell(report, "jaffle", "slayer+python") == "1 / 0 / 0 of 1"
+    assert suite_cell(report, "jaffle", "slayer", OTHER_MODEL) == "1 / 1 / 1 of 1"
+    assert suite_cell(report, "jaffle", "slayer+python", OTHER_MODEL) == "—"
 
 
 def test_bench_suites_unchanged_by_jaffle_trials(mixed_run: Path, repeat_report: str):
     report = render_report(mixed_run)
     for suite in ("capability", "combo", "trap"):
         for profile in ("slayer", "slayer+python", RAW):
-            assert suite_counts(report, suite, profile) == suite_counts(repeat_report, suite, profile), (suite, profile)
+            assert suite_cell(report, suite, profile) == suite_cell(repeat_report, suite, profile), (suite, profile)
 
 
 def test_row_and_pitfall_tables_count_bench_trials_only(mixed_run: Path, repeat_report: str):
@@ -538,27 +594,17 @@ def test_row_and_pitfall_tables_count_bench_trials_only(mixed_run: Path, repeat_
         assert table_with(section(report, profile), "Row", "Tasks", "Trials") == table_with(
             section(repeat_report, profile), "Row", "Tasks", "Trials"
         ), profile
-    assert table_with(report, "Pitfall", "Trials", "Correct") == table_with(
-        repeat_report, "Pitfall", "Trials", "Correct"
-    )
+    assert table_with(report, "Pitfall", "Trials") == table_with(repeat_report, "Pitfall", "Trials")
 
 
 def test_jaffle_section_lists_each_task(mixed_run: Path):
     text = jaffle_section(render_report(mixed_run))
-    rows = table_with(text, "Task", "Profile", "Model", "Trials", "Correct", "Single query", "Passed")
-    got = {
-        (bare(r["Task"]), bare(r["Profile"]), bare(r["Model"])): (
-            r["Trials"],
-            r["Correct"],
-            r["Single query"],
-            r["Passed"],
-        )
-        for r in rows
-    }
-    assert got[("j-q01-stores", "slayer", MODEL)] == ("2", "1", "1", "1")
-    assert got[("j-q01-stores", RAW, MODEL)] == ("2", "2", "1", "1")
-    assert got[("j-c09-brooklyn-cogs-margin", "slayer+python", MODEL)] == ("1", "1", "0", "0")
-    assert got[("j-c09-brooklyn-cogs-margin", "slayer", OTHER_MODEL)] == ("1", "1", "1", "1")
+    rows = table_with(text, "Task", "Profile", "Model", "Trials", CSB)
+    got = {(bare(r["Task"]), bare(r["Profile"]), bare(r["Model"])): (r["Trials"], r[CSB]) for r in rows}
+    assert got[("j-q01-stores", "slayer", MODEL)] == ("2", "1 / 1 / 1")
+    assert got[("j-q01-stores", RAW, MODEL)] == ("2", "2 / 1 / 1")
+    assert got[("j-c09-brooklyn-cogs-margin", "slayer+python", MODEL)] == ("1", "1 / 0 / 0")
+    assert got[("j-c09-brooklyn-cogs-margin", "slayer", OTHER_MODEL)] == ("1", "1 / 1 / 1")
     assert not any(t.startswith(("q", "c", "t", "s", "x")) for t, _, _ in got)
 
 
@@ -575,8 +621,7 @@ def test_jaffle_report_regenerates_byte_identical(mixed_run: Path):
 
 
 def test_run_without_jaffle(repeat_report: str):
-    suites = {bare(r["Suite"]) for r in table_with(repeat_report, "Suite", "Profile", "Model", "Trials")}
-    assert suites == {"capability", "combo", "trap"}
+    assert headline_suites(repeat_report) == {"capability", "combo", "trap"}
     assert not any(x.startswith("#") and "jaffle" in x.lower() for x in repeat_report.splitlines())
 
 
@@ -587,5 +632,370 @@ def test_headline_lists_only_suites_with_trials(tmp_path: Path):
     (run / "metadata.json").write_text(json.dumps({**md, "models": [MODEL], "profiles": ["slayer", RAW], "n": 2}))
     (run / "results.jsonl").write_text("".join(r.model_dump_json() + "\n" for r in JAFFLE_RESULTS[:4]))
     report = render_report(run)
-    suites = {bare(r["Suite"]) for r in table_with(report, "Suite", "Profile", "Model", "Trials")}
-    assert suites == {"jaffle"}
+    assert headline_suites(report) == {"jaffle"}
+
+
+# Runs carrying the new fields, written as raw JSON so the files hold them whatever the models accept.
+
+NO_FLAGS = {"used_python": False, "raw_sql": False, "edited_models": False, "query_errors": False}
+
+
+def usage_of(tokens: int) -> dict[str, Any]:
+    """A usage whose input, cache read, cache write and output tokens sum to `tokens`."""
+    out, write, read = tokens // 100, tokens // 10, tokens * 8 // 10
+    return {
+        "input_tokens": tokens - out - write - read,
+        "output_tokens": out,
+        "cache_read_tokens": read,
+        "cache_write_tokens": write,
+        "partial": False,
+    }
+
+
+def measures_of(**kw: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "turns": 0,
+        "calls_per_tool": {},
+        "failed_queries_before_success": 0,
+        "first_success_call": None,
+        "help_reads": 0,
+        "help_reads_before_query": 0,
+        "argument_errors": 0,
+        "slayer_errors": 0,
+        "first_correct_call": None,
+        "first_correct_s": None,
+        "total_tokens": 0,
+        "signals": [],
+    }
+    return {**base, **kw}
+
+
+def line(
+    task_id: str,
+    profile: str,
+    trial: int = 1,
+    correct: bool = True,
+    single: bool = True,
+    covers: tuple[str, ...] = ("Q1",),
+    tokens: int = 1000,
+    measures: dict[str, Any] | None = None,
+    model: str = MODEL,
+    xfail: str | None = None,
+    **flags: bool,
+) -> dict[str, Any]:
+    verdict = {
+        "correct": correct,
+        "single_query": single,
+        "correct_reasons": ["rows match" if correct else "rows differ"],
+        "single_query_reasons": ["query #1 returns the answer" if single else "no single query returns the answer"],
+        "flags": {**NO_FLAGS, "several_queries": False, "slayer_sql": False, **flags},
+    }
+    return {
+        "task_id": task_id,
+        "covers": list(covers),
+        "profile": profile,
+        "model": model,
+        "trial": trial,
+        "slayer_version": "2.5.0",
+        "verdict": verdict,
+        "end_reason": "submitted",
+        "usage": usage_of(tokens),
+        "cost_usd": 0.1,
+        "duration_s": 10.0,
+        "xfail": xfail,
+        "measures": measures,
+    }
+
+
+def new_run(
+    tmp_path: Path,
+    profiles: list[str],
+    lines: list[dict[str, Any]],
+    traces: dict[str, dict[str, Any]] | None = None,
+    models: tuple[str, ...] = (MODEL,),
+    **md: Any,
+) -> str:
+    """The report of a run directory holding `lines`, `traces` (by stem) and metadata `md` over the fixture's."""
+    run = tmp_path / "run"
+    (run / "traces").mkdir(parents=True)
+    base = json.loads((FIXTURES / "run_repeat" / "metadata.json").read_text())
+    (run / "metadata.json").write_text(json.dumps({**base, "models": list(models), "profiles": profiles, **md}))
+    (run / "results.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
+    for stem, trace in (traces or {}).items():
+        (run / "traces" / f"{stem}.json").write_text(json.dumps(trace))
+    return render_report(run)
+
+
+def outcomes(task_id: str, profile: str, counts: dict[tuple[bool, bool], int], **kw: Any) -> list[dict[str, Any]]:
+    """Trials of one task and profile: `counts[(correct, single)]` of each kind, numbered in order."""
+    kinds = [k for k, n in counts.items() for _ in range(n)]
+    return [line(task_id, profile, trial=i, correct=c, single=s, **kw) for i, (c, s) in enumerate(kinds, start=1)]
+
+
+def test_outcome_cell(tmp_path: Path):
+    report = new_run(
+        tmp_path, ["slayer"], outcomes("q1-a", "slayer", {(True, True): 6, (True, False): 3, (False, True): 1})
+    )
+    assert (suite_trials(report, "capability"), suite_cell(report, "capability", "slayer", None)) == ("10", "9 / 7 / 6")
+    assert (suite_trials(report, "all"), suite_cell(report, "all", "slayer", None)) == ("10", "9 / 7 / 6")
+
+
+def test_uneven_trial_counts(tmp_path: Path):
+    lines = [
+        *outcomes("q1-a", "slayer", {(True, True): 6, (True, False): 3, (False, True): 1}),
+        *outcomes("q1-a", RAW, {(True, True): 4, (True, False): 2, (False, True): 1, (False, False): 1}),
+    ]
+    report = new_run(tmp_path, ["slayer", RAW], lines)
+    assert suite_trials(report, "capability") == "—"
+    assert suite_cell(report, "capability", "slayer", None) == "9 / 7 / 6 of 10"
+    assert suite_cell(report, "capability", RAW, None) == "6 / 5 / 4 of 8"
+
+
+def test_flavoured_profiles_are_columns(tmp_path: Path):
+    profiles = ["slayer", "slayer-sql", "slayer-json+python"]
+    lines = [line("q1-a", p, correct=k > 0, single=k > 1) for k, p in enumerate(profiles)]
+    report = new_run(tmp_path, profiles, lines)
+    assert [suite_cell(report, "capability", p, None) for p in profiles] == ["0 / 0 / 0", "1 / 0 / 0", "1 / 1 / 1"]
+    assert "## `slayer-sql` · `claude-opus-5-5`" in report
+
+
+def tokens_cell(report: str, suite: str, profile: str, model: str | None = None) -> str:
+    rows = table_with(block(report, "Tokens by suite"), "Suite")
+    (match,) = [r for r in rows if bare(r["Suite"]) == suite]
+    return match[f"`{profile}`" + (f" · `{model}`" if model else "")]
+
+
+def test_tokens_pivot(tmp_path: Path):
+    lines = [
+        line("q1-a", "slayer", trial=k, correct=k <= 2, single=k <= 2, tokens=10_000 * k) for k in (1, 2, 3, 4)
+    ] + [line("q1-a", RAW, trial=k, correct=False, single=False, tokens=3_000) for k in (1, 2)]
+    report = new_run(tmp_path, ["slayer", RAW], lines)
+    # Pass rate · tokens per task · tokens per pass.
+    assert tokens_cell(report, "capability", "slayer") == "50 % · 25,000 · 50,000"
+    assert tokens_cell(report, "capability", RAW) == "0 % · 3,000 · —"
+    assert tokens_cell(report, "all", "slayer") == "50 % · 25,000 · 50,000"
+
+
+def run_rows(report: str) -> dict[str, str]:
+    return {r["Run"]: r[""] for r in table_with(report, "Run")}
+
+
+SURFACES = [
+    {
+        "profile": "slayer",
+        "server": "slayer",
+        "tools": 28,
+        "tool_list_chars": 72333,
+        "instructions_chars": 1234,
+        "tool_names": ["query"],
+    },
+    {
+        "profile": "slayer",
+        "server": "bench",
+        "tools": 1,
+        "tool_list_chars": 456,
+        "instructions_chars": 0,
+        "tool_names": ["submit_answer"],
+    },
+    {
+        "profile": RAW,
+        "server": "bench",
+        "tools": 3,
+        "tool_list_chars": 1789,
+        "instructions_chars": 0,
+        "tool_names": ["python", "sql", "submit_answer"],
+    },
+]
+
+
+def surface_rows(report: str) -> set[tuple[str, ...]]:
+    rows = table_with(report, "Profile", "Server", "Tools", "Tool-list chars", "Instructions chars")
+    return {
+        (bare(r["Profile"]), bare(r["Server"]), r["Tools"], r["Tool-list chars"], r["Instructions chars"]) for r in rows
+    }
+
+
+def test_tool_search_and_served_surfaces_in_the_header(tmp_path: Path):
+    report = new_run(tmp_path, ["slayer", RAW], [line("q1-a", "slayer")], tool_search=False, surfaces=SURFACES)
+    assert run_rows(report)["Tool search"] == "off"
+    assert surface_rows(report) == {
+        ("slayer", "slayer", "28", "72,333", "1,234"),
+        ("slayer", "bench", "1", "456", "0"),
+        (RAW, "bench", "3", "1,789", "0"),
+    }
+
+
+def test_run_without_recorded_surfaces(repeat_report: str, tmp_path: Path):
+    assert run_rows(repeat_report)["Tool search"] == "on"
+    assert "Tool-list chars" not in repeat_report
+    report = new_run(tmp_path, ["slayer"], [line("q1-a", "slayer")], tool_search=True)
+    assert run_rows(report)["Tool search"] == "on"
+    assert "Tool-list chars" not in report
+
+
+MEASURE_COLUMNS = ("Tokens", "Turns", "Calls", "Help reads", "Argument errors", "Failed queries", "First correct")
+
+
+def task_measures(report: str, profile: str, task: str) -> dict[str, str]:
+    rows = table_with(section(report, profile), "Task", *MEASURE_COLUMNS)
+    (match,) = [r for r in rows if bare(r["Task"]) == task]
+    return {c: match[c] for c in MEASURE_COLUMNS}
+
+
+def test_measures_in_the_per_task_table(tmp_path: Path):
+    first = measures_of(
+        turns=10,
+        calls_per_tool={"inspect": 2, "query": 3},
+        help_reads=1,
+        failed_queries_before_success=1,
+        total_tokens=10_000,
+    )
+    second = measures_of(
+        turns=14,
+        calls_per_tool={"query": 3},
+        help_reads=3,
+        argument_errors=2,
+        first_correct_call=5,
+        first_correct_s=30.0,
+        total_tokens=14_000,
+    )
+    lines = [
+        line("q1-a", "slayer", trial=1, correct=False, tokens=10_000, measures=first),
+        line("q1-a", "slayer", trial=2, tokens=14_000, measures=second),
+    ]
+    got = task_measures(new_run(tmp_path, ["slayer"], lines, n=2), "slayer", "q1-a")
+    # Means over the task's trials; the first correct call (call · seconds) over the trials that have one.
+    assert got == {
+        "Tokens": "12,000",
+        "Turns": "12",
+        "Calls": "4",
+        "Help reads": "2",
+        "Argument errors": "1",
+        "Failed queries": "0.5",
+        "First correct": "#5 · 30 s",
+    }
+
+
+def test_old_results_show_no_measures_but_tokens(repeat_report: str):
+    tokens = [
+        sum(r["usage"][k] for k in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"))
+        for r in fixture_lines()
+        if r["task_id"] == "q1-a" and r["profile"] == "slayer" and r["model"] == MODEL
+    ]
+    got = task_measures(repeat_report, "slayer", "q1-a")
+    assert got == {"Tokens": f"{sum(tokens) / len(tokens):,.0f}", **{c: "—" for c in MEASURE_COLUMNS[1:]}}
+
+
+SIGNALS = ("help_before_query", "repeated_error", "assembled_answer", "long_exploration")
+
+
+def test_struggle_signals(tmp_path: Path):
+    lines = [
+        line("q1-a", "slayer", measures=measures_of(signals=["help_before_query"])),
+        *(line("q1-a", "slayer-sql", trial=k, measures=measures_of(signals=["repeated_error"])) for k in (1, 2)),
+        line("q1-a", "slayer-sql", trial=3, measures=measures_of()),
+        line("q4-a", "slayer", covers=("Q4",), measures=measures_of()),
+        line("x20", "slayer", covers=("Q20",), xfail="X-1", measures=measures_of(signals=["long_exploration"])),
+    ]
+    text = block(new_run(tmp_path, ["slayer", "slayer-sql"], lines, n=3), "Struggle signals")
+    rows = {bare(r["Task"]): r for r in table_with(text, "Task", "`slayer`", "`slayer-sql`")}
+    assert set(rows) == {"q1-a"}
+    assert rows["q1-a"]["`slayer`"] == "help_before_query"
+    assert rows["q1-a"]["`slayer-sql`"] == "repeated_error ×2"
+
+
+def test_struggle_signals_legend(tmp_path: Path):
+    lines = [line("q1-a", "slayer", measures=measures_of(signals=["help_before_query"]))]
+    text = block(new_run(tmp_path, ["slayer"], lines), "Struggle signals")
+    legend = text.split("|", 1)[0]
+    for signal in SIGNALS:
+        assert f"`{signal}`" in legend, signal
+    assert re.search(r"\b5\b", legend)
+
+
+def test_struggle_signals_per_model(tmp_path: Path):
+    lines = [
+        line("q1-a", "slayer", measures=measures_of(signals=["assembled_answer"])),
+        line("q1-a", "slayer", model=OTHER_MODEL, measures=measures_of()),
+    ]
+    text = block(new_run(tmp_path, ["slayer"], lines, models=(MODEL, OTHER_MODEL)), "Struggle signals")
+    (row,) = table_with(text, "Task", f"`slayer` · `{MODEL}`", f"`slayer` · `{OTHER_MODEL}`")
+    assert row[f"`slayer` · `{MODEL}`"] == "assembled_answer"
+
+
+def failed_trace(profile: str, *calls: dict[str, Any]) -> dict[str, Any]:
+    return {"profile": profile, "calls": list(calls), "turns": 3, "end_reason": "submitted"}
+
+
+GRANULARITY_ERROR = "Error executing tool query: TimeDimensionFieldError: Cannot re-bucket to 'day'."
+POPULATION_QUERY = {"query": {"population": "orders", "metrics": [{"metric": "count(orders.*)", "alias": "n"}]}}
+
+
+def test_failed_call_lines_carry_result_tokens(tmp_path: Path):
+    calls = [
+        {
+            "tool": "query",
+            "args": POPULATION_QUERY,
+            "result_text": GRANULARITY_ERROR,
+            "is_error": True,
+            "turn": 1,
+            "result_tokens": 120,
+        },
+        {
+            "tool": "query",
+            "args": POPULATION_QUERY,
+            "result_text": '{"data": [{"n": 1}]}',
+            "turn": 2,
+            "result_tokens": 400,
+            "parsed": {"columns": ["n"], "rows": [[1]], "warnings": []},
+        },
+        {
+            "tool": "query",
+            "args": POPULATION_QUERY,
+            "result_text": '{"data": [{"n": 1}]}',
+            "turn": 3,
+            "parsed": {"columns": ["n"], "rows": [[1]], "warnings": []},
+        },
+    ]
+    lines = [line("q1-a", "slayer", correct=False), line("q4-a", "slayer", covers=("Q4",), correct=False)]
+    traces = {
+        f"q1-a__slayer__{MODEL}__1": failed_trace("slayer", *calls),
+        f"q4-a__slayer__{MODEL}__1": failed_trace("slayer", calls[0]),
+    }
+    text = failures(new_run(tmp_path, ["slayer"], lines, traces))
+    call_lines = [x for x in text.splitlines() if "`query`" in x]
+    assert "~120 tokens" in call_lines[0]
+    assert "~400 tokens" in call_lines[1]
+    assert "tokens" not in call_lines[2]
+    assert text.lower().count("estimate") == 1
+
+
+def test_slayer_sql_flag_and_dataset_edits_columns(tmp_path: Path):
+    lines = [
+        line("q1-a", "slayer-sql", trial=1, slayer_sql=True),
+        line("q1-a", "slayer-sql", trial=2, correct=False, slayer_sql=True, edited_models=True),
+        line("q1-a", "slayer-sql", trial=3),
+    ]
+    report = new_run(tmp_path, ["slayer-sql"], lines, n=3)
+    rows = table_with(section(report, "slayer-sql"), "Row", "SLayer SQL", "Dataset edits")
+    (q1,) = [r for r in rows if r["Row"] == "Q1"]
+    assert (q1["SLayer SQL"], q1["Dataset edits"]) == ("2", "1")
+    (flags,) = [x for x in failures(report).splitlines() if "flags:" in x]
+    assert "SLayer SQL" in flags and "Dataset edits" in flags
+
+
+def test_old_verdicts_read_no_slayer_sql(repeat_report: str):
+    assert row_counts(repeat_report, "slayer", "Q1")["SLayer SQL"] == "0"
+
+
+def test_failed_call_digest_reads_the_population(tmp_path: Path):
+    calls = [{"tool": "query", "args": POPULATION_QUERY, "result_text": GRANULARITY_ERROR, "is_error": True}]
+    report = new_run(
+        tmp_path,
+        ["slayer"],
+        [line("q1-a", "slayer", correct=False)],
+        {f"q1-a__slayer__{MODEL}__1": failed_trace("slayer", *calls)},
+    )
+    (call,) = [x for x in failures(report).splitlines() if "`query`" in x]
+    assert "orders" in call
+    assert "count(orders.*)" in call

@@ -1,0 +1,21 @@
+{
+ "slayer_version": "2.5.0",
+ "tool": "create_dataset",
+ "args": {
+  "name": "per_cust",
+  "query": {
+   "population": "orders",
+   "dimensions": [
+    "orders.customer_id"
+   ],
+   "metrics": [
+    {
+     "metric": "sum(orders.amount)",
+     "alias": "rev"
+    }
+   ]
+  }
+ },
+ "is_error": false,
+ "text": "Dataset 'per_cust' created from query. Fields: ['customer_id', 'rev']. Metrics: []."
+}

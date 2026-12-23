@@ -14,7 +14,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-import httpx
+import httpx2
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
@@ -135,7 +135,7 @@ def _init_failure(url: str, exc: BaseException) -> str:
             causes.append(f"no answer within {MOTLEY_INIT_TIMEOUT_S:g} s")
         else:
             causes.append(f"{type(e).__name__}: {e}")
-        if isinstance(e, httpx.HTTPStatusError) and e.response.status_code == MISDIRECTED:
+        if isinstance(e, httpx2.HTTPStatusError) and e.response.status_code == MISDIRECTED:
             causes.append("the --motley-url host must match the backend's public_base_url")
     return f"cannot initialize the Motley MCP server at {url}: {'; '.join(causes)}"
 
@@ -158,7 +158,7 @@ async def warm_up_motley(
     user_id = user_ids[0]
     try:
         async with asyncio.timeout(MOTLEY_INIT_TIMEOUT_S):
-            http = httpx.AsyncClient(headers={USER_ID_HEADER: user_id}, timeout=MOTLEY_INIT_TIMEOUT_S)
+            http = httpx2.AsyncClient(headers={USER_ID_HEADER: user_id}, timeout=MOTLEY_INIT_TIMEOUT_S)
             async with (
                 http,
                 streamable_http_client(cfg.motley_url, http_client=http) as (read, write, _),

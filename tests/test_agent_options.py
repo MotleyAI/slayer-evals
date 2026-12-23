@@ -1,11 +1,14 @@
 """Hermetic Claude session options, sanitized SLayer env, profiles and `submit_answer`."""
 
+import datetime as dt
 import json
 import shutil
 from pathlib import Path
 
 import pytest
 
+import slayer_evals.agents as agents_module
+import slayer_evals.agents.claude as claude_module
 from slayer_evals.agents.claude import (
     EXACT_ANSWER_SENTENCE,
     JSON_RESULTS_SENTENCE,
@@ -14,7 +17,7 @@ from slayer_evals.agents.claude import (
     ClaudeAgent,
     slayer_server_env,
 )
-from slayer_evals.core import PROFILES, Profile, Submission
+from slayer_evals.core import PROFILE_SPECS, PROFILES, Profile, Submission
 from slayer_evals.dataset import BuiltDataset
 from slayer_evals.tasks import PROMPT_DENY_LIST
 from tests.fake_sdk import MODEL, make_input
@@ -30,10 +33,21 @@ TELEMETRY = (
 CREDENTIALS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 # The answer format asks for null group labels; that hints at no task's pitfall.
 SYSTEM_PROMPT_ALLOWED = ("null",)
+SLAYER_NOW = "SLAYER_NOW"
+TOOL_SEARCH = "ENABLE_TOOL_SEARCH"
+SLAYER_PROFILES: tuple[Profile, ...] = (
+    "slayer",
+    "slayer+python",
+    "slayer-sql",
+    "slayer-sql+python",
+    "slayer-json",
+    "slayer-json+python",
+)
+MOTLEY_PROFILES: tuple[Profile, ...] = ("motley", "motley+python")
 
 
-def options(tmp_path: Path, profile: Profile = "slayer"):
-    inp = make_input(tmp_path, profile=profile)
+def options(tmp_path: Path, profile: Profile = "slayer", now: dt.date | None = None, tool_search: bool = True):
+    inp = make_input(tmp_path, profile=profile, now=now, tool_search=tool_search)
     config_dir = tmp_path / "cfg"
     config_dir.mkdir()
     return inp, ClaudeAgent(model=MODEL).build_options(inp, config_dir=config_dir, collector=AnswerCollector())
@@ -69,6 +83,13 @@ def test_profile_servers(tmp_path: Path):
     assert set(servers_of(opts)) == {"slayer", "bench"}
     _, with_py = options(tmp_path / "b", profile="slayer+python")
     assert set(servers_of(with_py)) == {"slayer", "bench"}
+
+
+@pytest.mark.parametrize("profile", [*SLAYER_PROFILES, "sql+python", *MOTLEY_PROFILES])
+def test_servers_of_every_profile(tmp_path: Path, profile: Profile):
+    _, opts = options(tmp_path, profile=profile)
+    data = {"slayer": {"slayer"}, "motley": {"motley"}, "sql": set()}[PROFILE_SPECS[profile].surface]
+    assert set(servers_of(opts)) == {*data, "bench"}
 
 
 def test_no_slayer_in_the_raw_sql_profile(tmp_path: Path):
@@ -128,6 +149,96 @@ def test_slayer_server_env_is_allow_list():
         assert var not in env
 
 
+@pytest.mark.parametrize(
+    "profile, tools",
+    [
+        ("slayer", ["submit_answer"]),
+        ("slayer+python", ["python", "submit_answer"]),
+        ("slayer-sql", ["submit_answer"]),
+        ("slayer-sql+python", ["python", "submit_answer"]),
+        ("slayer-json", ["submit_answer"]),
+        ("slayer-json+python", ["python", "submit_answer"]),
+        ("sql+python", ["python", "sql", "submit_answer"]),
+        ("motley", ["submit_answer"]),
+        ("motley+python", ["python", "submit_answer"]),
+    ],
+)
+async def test_bench_tools_of_every_profile(tmp_path: Path, profile: Profile, tools: list[str]):
+    _, opts = options(tmp_path, profile=profile)
+    assert await list_sdk_tools(servers_of(opts)["bench"]) == tools
+
+
+@pytest.mark.parametrize(
+    "profile, tail",
+    [
+        ("slayer", []),
+        ("slayer+python", []),
+        ("slayer-sql", ["--flavor", "sql"]),
+        ("slayer-sql+python", ["--flavor", "sql"]),
+        ("slayer-json", ["--flavor", "json"]),
+        ("slayer-json+python", ["--flavor", "json"]),
+    ],
+)
+def test_slayer_argv_per_profile(tmp_path: Path, profile: Profile, tail: list[str]):
+    store = tmp_path / "store"
+    expected = ["/opt/slayer/bin/slayer", "mcp", "--storage", str(store), *tail]
+    assert claude_module.slayer_server_argv(["/opt/slayer/bin/slayer"], store, profile) == expected
+    assert agents_module.slayer_server_argv is claude_module.slayer_server_argv
+
+
+@pytest.mark.parametrize(
+    "profile, tail",
+    [("slayer", []), ("slayer-sql", ["--flavor", "sql"]), ("slayer-json+python", ["--flavor", "json"])],
+)
+def test_flavour_arguments_reach_the_server(tmp_path: Path, profile: Profile, tail: list[str]):
+    inp, opts = options(tmp_path, profile=profile)
+    args = servers_of(opts)["slayer"]["args"]
+    assert args[-3 - len(tail) :] == ["mcp", "--storage", str(inp.env.store_dir), *tail]
+    start = args.index(inp.env.slayer_command[0])
+    assert args[start:] == claude_module.slayer_server_argv(inp.env.slayer_command, inp.env.store_dir, profile)
+
+
+def test_slayer_server_env_pins_the_clock_only_when_asked():
+    pinned = claude_module.slayer_server_env({"PATH": "/bin"}, now=dt.date(2026, 1, 15))
+    assert pinned == {"PATH": "/bin", SLAYER_NOW: "2026-01-15"}
+    assert slayer_server_env({"PATH": "/bin", SLAYER_NOW: "2020-01-01"}) == {"PATH": "/bin"}
+    assert claude_module.SLAYER_NOW_VAR == SLAYER_NOW
+
+
+def test_pinned_clock_reaches_the_slayer_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(SLAYER_NOW, "2020-01-01")
+    inp, opts = options(tmp_path, now=dt.date(2026, 1, 15))
+    slayer = servers_of(opts)["slayer"]
+    assignments = slayer["args"][1 : slayer["args"].index(inp.env.slayer_command[0])]
+    assert f"{SLAYER_NOW}=2026-01-15" in assignments
+    assert f"{SLAYER_NOW}=2020-01-01" not in assignments
+    assert slayer["env"][SLAYER_NOW] == "2026-01-15"
+
+
+def test_host_clock_does_not_reach_an_unpinned_trial(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(SLAYER_NOW, "2020-01-01")
+    _, opts = options(tmp_path)
+    slayer = servers_of(opts)["slayer"]
+    assert SLAYER_NOW not in slayer["env"]
+    assert not any(a.startswith(f"{SLAYER_NOW}=") for a in slayer["args"])
+
+
+@pytest.mark.parametrize("tool_search, host, expected", [(True, "false", "true"), (False, "true", "false")])
+def test_tool_search_pinned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool_search: bool, host: str, expected: str
+):
+    monkeypatch.setenv(TOOL_SEARCH, host)
+    _, opts = options(tmp_path, tool_search=tool_search)
+    assert opts.env[TOOL_SEARCH] == expected
+    assert claude_module.TOOL_SEARCH_VAR == TOOL_SEARCH
+
+
+@pytest.mark.parametrize("profile", ["sql+python", "motley"])
+def test_tool_search_pinned_without_slayer(tmp_path: Path, profile: Profile):
+    _, opts = options(tmp_path, profile=profile, tool_search=False)
+    assert opts.env[TOOL_SEARCH] == "false"
+
+
 async def test_profile_tool_sets(tmp_path: Path):
     _, plain = options(tmp_path / "a")
     _, with_py = options(tmp_path / "b", profile="slayer+python")
@@ -143,11 +254,13 @@ def prompts(tmp_path: Path) -> dict[str, str]:
 
 def test_system_prompt_per_profile(tmp_path: Path):
     by = prompts(tmp_path)
+    assert len(by) == 9
     assert by["slayer"] == by["slayer+python"]
-    assert JSON_RESULTS_SENTENCE in by["slayer"]
     assert JSON_RESULTS_SENTENCE not in by["sql+python"]
     assert 'format="json"' not in by["sql+python"]
-    assert by["slayer"].replace(JSON_RESULTS_SENTENCE, "").split() == by["sql+python"].split()
+    for profile in (*SLAYER_PROFILES, *MOTLEY_PROFILES):
+        assert JSON_RESULTS_SENTENCE in by[profile], profile
+        assert by[profile].replace(JSON_RESULTS_SENTENCE, "").split() == by["sql+python"].split(), profile
 
 
 RULES = (
@@ -238,7 +351,8 @@ async def test_first_submission_wins(tmp_path: Path):
 
 def test_every_slayer_tool_offered(tmp_path: Path):
     names = json.loads((MCP_FIXTURES / "tool_names.json").read_text())
-    for profile in ("slayer", "slayer+python"):
+    assert "datasets_summary" in names and "models_summary" not in names
+    for profile in SLAYER_PROFILES:
         _, opts = options(tmp_path / profile.replace("+", "_"), profile=profile)
         offered = {f"mcp__slayer__{n}" for n in names}
         assert not offered & set(opts.disallowed_tools)
