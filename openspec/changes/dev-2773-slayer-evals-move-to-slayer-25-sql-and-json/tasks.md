@@ -175,6 +175,6 @@
 
   Reword `docs/baseline-failures.md` only where it quotes report shapes. Verify: the README and failure-doc tests
   pass.
-- [ ] 6.2 Enforcement bundle: `la-arch-check`, LikeC4 validate and `trmv-typecheck`, plus ruff and basedpyright.
+- [x] 6.2 Enforcement bundle: `la-arch-check`, LikeC4 validate and `trmv-typecheck`, plus ruff and basedpyright.
   Verify: all green with no model, arc42 or `index.yaml` change.
-- [ ] 6.3 `openspec validate dev-2773-slayer-evals-move-to-slayer-25-sql-and-json --strict`. Verify: green.
+- [x] 6.3 `openspec validate dev-2773-slayer-evals-move-to-slayer-25-sql-and-json --strict`. Verify: green.
