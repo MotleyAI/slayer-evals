@@ -1,20 +1,21 @@
 {
+ "slayer_version": "2.5.0",
  "tool": "query",
  "args": {
   "query": {
-   "source_model": "nums",
+   "population": "orders",
    "dimensions": [
-    "id"
+    "orders.id"
    ],
-   "measures": [
+   "metrics": [
     {
-     "formula": "sum(v)",
-     "name": "total_v"
+     "metric": "sum(orders.amount)",
+     "alias": "total_v"
     }
    ]
   },
   "format": "json"
  },
  "is_error": false,
- "text": "{\"data\": [{\"nums.id\": 0, \"nums.total_v\": 0.0}, {\"nums.id\": 1, \"nums.total_v\": 1.5}, {\"nums.id\": 2, \"nums.total_v\": 3.0}, {\"nums.id\": 3, \"nums.total_v\": 4.5}, {\"nums.id\": 4, \"nums.total_v\": 6.0}, {\"nums.id\": 5, \"nums.total_v\": 7.5}, {\"nums.id\": 6, \"nums.total_v\": 9.0}, {\"nums.id\": 7, \"nums.total_v\": 10.5}, {\"nums.id\": 8, \"nums.total_v\": 12.0}, {\"nums.id\": 9, \"nums.total_v\": 13.5}, {\"nums.id\": 10, \"nums.total_v\": 15.0}, {\"nums.id\": 11, \"nums.total_v\": 16.5}, {\"nums.id\": 12, \"nums.total_v\": 18.0}, {\"nums.id\": 13, \"nums.total_v\": 19.5}, {\"nums.id\": 14, \"nums.total_v\": 21.0}, {\"nums.id\": 15, \"nums.total_v\": 22.5}, {\"nums.id\": 16, \"nums.total_v\": 24.0}, {\"nums.id\": 17, \"nums.total_v\": 25.5}, {\"nums.id\": 18, \"nums.total_v\": 27.0}, {\"nums.id\": 19, \"nums.total_v\": 28.5}], \"warnings\": [{\"kind\": \"truncated\", \"returned_rows\": 20, \"hint\": \"pass a higher 'limit' to get more rows\"}]}"
+ "text": "{\"data\": [{\"orders.id\": 1, \"total_v\": 53.82}, {\"orders.id\": 2, \"total_v\": 28.51}, {\"orders.id\": 3, \"total_v\": 26.99}, {\"orders.id\": 4, \"total_v\": 43.79}, {\"orders.id\": 5, \"total_v\": 156.92}, {\"orders.id\": 6, \"total_v\": 101.82}, {\"orders.id\": 7, \"total_v\": 93.64}, {\"orders.id\": 8, \"total_v\": 49.2}, {\"orders.id\": 9, \"total_v\": 48.41}, {\"orders.id\": 10, \"total_v\": 154.0}, {\"orders.id\": 11, \"total_v\": 111.25}, {\"orders.id\": 12, \"total_v\": 90.64}, {\"orders.id\": 13, \"total_v\": 42.85}, {\"orders.id\": 14, \"total_v\": 74.4}, {\"orders.id\": 15, \"total_v\": 80.64}, {\"orders.id\": 16, \"total_v\": 89.77}, {\"orders.id\": 17, \"total_v\": 137.56}, {\"orders.id\": 18, \"total_v\": 47.26}, {\"orders.id\": 19, \"total_v\": 23.57}, {\"orders.id\": 20, \"total_v\": 24.1}], \"warnings\": [{\"kind\": \"truncated\", \"returned_rows\": 20, \"hint\": \"pass a higher 'limit' to get more rows\"}]}"
 }

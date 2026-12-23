@@ -8,7 +8,7 @@ truth_sql: |
   select a.month, a.revenue, b.revenue as previous_revenue
   from m a left join m b on b.month = a.month - interval 1 month
   where a.month between date '2025-01-01' and date '2025-03-01'
-slayer_query: {"query": {"source_model": "orders", "time_dimensions": [{"dimension": "order_date", "granularity": "month", "date_range": ["2025-01-01", "2025-03-31"]}], "measures": [{"formula": "sum(amount)", "name": "revenue"}, {"formula": "time_shift(sum(amount), -1)", "name": "previous_revenue"}]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}, {"metric": "time_shift(sum(orders.amount), -1)", "alias": "previous_revenue"}], "time_dimensions": [{"field": "orders.order_date", "granularity": "month", "date_range": ["2025-01-01", "2025-03-31"]}]}}
 naive_sql: |
   select date_trunc('month', order_date) as month, sum(amount) as revenue,
          lag(sum(amount)) over (order by date_trunc('month', order_date)) as previous_revenue

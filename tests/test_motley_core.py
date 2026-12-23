@@ -36,25 +36,38 @@ METADATA = {
 
 
 def test_every_profile_has_a_spec():
-    assert set(PROFILES) == {"slayer", "slayer+python", "sql+python", "motley", "motley+python"}
-    assert len(PROFILES) == 5
+    assert PROFILES == (
+        "slayer",
+        "slayer+python",
+        "slayer-sql",
+        "slayer-sql+python",
+        "slayer-json",
+        "slayer-json+python",
+        "sql+python",
+        "motley",
+        "motley+python",
+    )
     assert tuple(PROFILE_SPECS) == tuple(PROFILES)
     assert all(isinstance(s, ProfileSpec) and isinstance(s, BaseModel) for s in PROFILE_SPECS.values())
 
 
 @pytest.mark.parametrize(
-    ("profile", "surface", "python"),
+    ("profile", "surface", "python", "server_args"),
     [
-        ("slayer", "slayer", False),
-        ("slayer+python", "slayer", True),
-        ("sql+python", "sql", True),
-        ("motley", "motley", False),
-        ("motley+python", "motley", True),
+        ("slayer", "slayer", False, []),
+        ("slayer+python", "slayer", True, []),
+        ("slayer-sql", "slayer", False, ["--flavor", "sql"]),
+        ("slayer-sql+python", "slayer", True, ["--flavor", "sql"]),
+        ("slayer-json", "slayer", False, ["--flavor", "json"]),
+        ("slayer-json+python", "slayer", True, ["--flavor", "json"]),
+        ("sql+python", "sql", True, []),
+        ("motley", "motley", False, []),
+        ("motley+python", "motley", True, []),
     ],
 )
-def test_profile_spec(profile: str, surface: str, python: bool):
+def test_profile_spec(profile: str, surface: str, python: bool, server_args: list[str]):
     spec = PROFILE_SPECS[profile]  # pyright: ignore[reportArgumentType]
-    assert (spec.surface, spec.python) == (surface, python)
+    assert (spec.surface, spec.python, spec.server_args) == (surface, python, server_args)
 
 
 def test_default_profiles_are_the_three():
@@ -147,7 +160,7 @@ def _xfail_doc(**xfail) -> dict:
         "covers": ["Q9"],
         "prompt": "Total credit limit per order status.",
         "truth_sql": "select 1 as v",
-        "slayer_query": {"query": {"source_model": "orders"}},
+        "slayer_query": {"query": {"population": "orders"}},
         "xfail": {"issue": "DEV-1951", "reason": "Motley's query drops result warnings", **xfail},
     }
 

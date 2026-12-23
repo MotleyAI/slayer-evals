@@ -1,24 +1,25 @@
 {
+ "slayer_version": "2.5.0",
  "tool": "query",
  "args": {
   "query": {
-   "source_model": "orders_flat",
+   "population": "orders_flat",
    "dimensions": [
-    "region",
-    "city"
+    "orders_flat.region",
+    "orders_flat.city"
    ],
-   "measures": [
+   "metrics": [
     {
-     "formula": "sum(amount)",
-     "name": "rev"
+     "metric": "sum(orders_flat.amount)",
+     "alias": "rev"
     },
     {
-     "formula": "sum(amount, partition_by=region)",
-     "name": "region_total"
+     "metric": "sum(orders_flat.amount, partition_by=orders_flat.region)",
+     "alias": "region_total"
     }
    ]
   }
  },
  "is_error": false,
- "text": "| orders_flat.region | orders_flat.city | orders_flat.rev | orders_flat.region_total |\n| --- | --- | --- | --- |\n| North | Oslo | 370.0 | 705.0 |\n|  |  | 30.0 | 310.0 |\n| South | Rome | 695.0 | 890.0 |\n|  | Paris | 280.0 | 310.0 |\n| South | Oslo | 195.0 | 890.0 |\n| North | Bergen | 335.0 | 705.0 |"
+ "text": "| orders_flat.region | orders_flat.city | rev | region_total |\n| --- | --- | --- | --- |\n| East | Prague | 32254.819999999985 | 68738.69999999997 |\n| East | Vienna | 36483.879999999976 | 68738.69999999997 |\n| North | Bergen | 56068.28999999996 | 109334.75999999994 |\n| North | Oslo | 28939.53 | 109334.75999999994 |\n| North | Trondheim | 24326.939999999988 | 109334.75999999994 |\n| South | Naples | 28128.550000000007 | 104269.89999999994 |\n| South | Oslo | 26339.030000000002 | 104269.89999999994 |\n| South | Rome | 49802.31999999996 | 104269.89999999994 |\n| West | Lisbon | 29471.18 | 49151.790000000015 |\n| West | Porto | 19680.61000000001 | 49151.790000000015 |\n|  | Paris | 677.83 | 1193.3 |\n|  |  | 515.47 | 1193.3 |"
 }

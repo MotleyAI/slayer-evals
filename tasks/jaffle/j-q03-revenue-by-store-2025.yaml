@@ -7,5 +7,5 @@ truth_sql: |
   from orders o join stores s on s.id = o.store_id
   where o.ordered_at >= '2025-01-01' and o.ordered_at < '2026-01-01'
   group by s.name
-slayer_query: {"query": {"source_model": "orders", "dimensions": ["stores.name"], "measures": [{"formula": "net_sales", "name": "revenue"}], "filters": ["ordered_at >= '2025-01-01'", "ordered_at < '2026-01-01'"]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "orders.net_sales", "alias": "revenue"}], "dimensions": ["stores.name"], "filters": ["orders.ordered_at >= '2025-01-01'", "orders.ordered_at < '2026-01-01'"]}}
 compare: {keys: [store], values: [revenue]}

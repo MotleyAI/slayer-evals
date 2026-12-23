@@ -5,6 +5,7 @@ import contextlib
 import shlex
 import sys
 import tempfile
+import textwrap
 from pathlib import Path
 
 from slayer_evals.core import DATASETS, Dataset, Table, Task
@@ -16,6 +17,7 @@ from slayer_evals.runner import (
     AuthError,
     MotleyWarmUpError,
     RunConfig,
+    SlayerProbeError,
     run_benchmark,
 )
 from slayer_evals.tasks import (
@@ -39,6 +41,13 @@ def _csv(value: str) -> list[str]:
     return [v.strip() for v in value.split(",") if v.strip()]
 
 
+class _HelpFormatter(argparse.HelpFormatter):
+    """Wraps help text without breaking a name like `slayer-json+python` at its hyphen."""
+
+    def _split_lines(self, text: str, width: int) -> list[str]:
+        return textwrap.wrap(" ".join(text.split()), width, break_on_hyphens=False)
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="slayer-evals", description="Do agents reach for SLayer's DSL, and does it beat raw SQL on correctness?"
@@ -54,7 +63,9 @@ def _parser() -> argparse.ArgumentParser:
     t.add_argument("--tasks-dir", type=Path, default=Path("tasks"))
     t.add_argument("--dataset-dir", type=Path, help="a build root from `build` (default: build afresh)")
 
-    r = sub.add_parser("run", help="run tasks against an agent and write a run directory")
+    r = sub.add_parser(
+        "run", help="run tasks against an agent and write a run directory", formatter_class=_HelpFormatter
+    )
     auth = r.add_mutually_exclusive_group()
     auth.add_argument("--subscription-auth", dest="auth_mode", action="store_const", const="subscription")
     auth.add_argument("--api-key-auth", dest="auth_mode", action="store_const", const="api-key")
@@ -78,6 +89,12 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--concurrency", type=int, default=3)
     r.add_argument("--max-turns", type=int, default=60)
     r.add_argument("--timeout", type=float, default=900.0, help="wall-clock budget per trial, seconds")
+    r.add_argument(
+        "--tool-search",
+        choices=["on", "off"],
+        default="on",
+        help="the client's tool search: on (tools load on demand) or off (the full tool list is sent upfront)",
+    )
     r.add_argument("--slayer-command", type=shlex.split, help="SLayer executable to test, e.g. a local checkout")
     r.add_argument("--motley-url", default=RunConfig().motley_url, help="Motley MCP endpoint for the Motley profiles")
     r.add_argument(
@@ -140,6 +157,7 @@ def _run(args: argparse.Namespace) -> int:
         motley_url=args.motley_url,
         motley_seed_command=args.motley_seed_cmd,
         motley_slayer_version=args.motley_slayer_version,
+        tool_search=args.tool_search == "on",
     )
     run_dir = run_benchmark(cfg)
     print(f"run written to {run_dir} (report: {run_dir / 'report.md'})")
@@ -159,7 +177,15 @@ def main(argv: list[str] | None = None) -> int:
             return _run(args)
         print(f"wrote {write_report(args.run_dir)}")
         return 0
-    except (AuthError, TaskFormatError, TruthError, SnapshotDriftError, MotleyWarmUpError, ValueError) as exc:
+    except (
+        AuthError,
+        TaskFormatError,
+        TruthError,
+        SnapshotDriftError,
+        MotleyWarmUpError,
+        SlayerProbeError,
+        ValueError,
+    ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

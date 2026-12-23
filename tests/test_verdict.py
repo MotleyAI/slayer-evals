@@ -152,7 +152,7 @@ def test_saved_definition_refusal_auto_fails_raw_sql():
         covers=["Q18"],
         compare={},
         uses_saved=["monthly_rev"],
-        expect={"error": "TimeDimensionColumnError", "message_any": ["bucketed"]},
+        expect={"error": "TimeDimensionFieldError", "message_any": ["bucketed"]},
     )
     empty = Table(columns=[], rows=[])
     v = grade(task, empty, submission_of(empty, message="It is already bucketed."), trace_of(profile="sql+python"))
@@ -171,7 +171,7 @@ ERROR_TASK = {
     "id": "q18-r",
     "covers": ["Q18"],
     "compare": {},
-    "expect": {"error": "TimeDimensionColumnError", "message_any": ["monthly"]},
+    "expect": {"error": "TimeDimensionFieldError", "message_any": ["monthly"]},
 }
 EMPTY = Table(columns=[], rows=[])
 

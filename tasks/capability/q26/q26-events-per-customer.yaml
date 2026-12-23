@@ -7,5 +7,5 @@ truth_sql: |
   select (select count(*) from events) as events, (select count(*) from customers) as customers,
          (select count(*) from events) / (select count(*) from customers) as events_per_customer
 # events has no join path to customers; its aggregates attach to the customers population across a product hop.
-slayer_query: {"query": {"source_model": "customers", "measures": [{"formula": "count(events.id)", "name": "events"}, {"formula": "count(*)", "name": "customers"}, {"formula": "count(events.id) / count(*)", "name": "events_per_customer"}]}}
+slayer_query: {"query": {"population": "customers", "metrics": [{"metric": "count(events.id)", "alias": "events"}, {"metric": "count(customers.*)", "alias": "customers"}, {"metric": "count(events.id) / count(customers.*)", "alias": "events_per_customer"}]}}
 compare: {values: [events, customers, events_per_customer]}

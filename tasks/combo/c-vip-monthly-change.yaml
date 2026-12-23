@@ -10,5 +10,5 @@ truth_sql: |
   select month, revenue, revenue_change
   from (select month, revenue, revenue - lag(revenue) over (order by month) as revenue_change from m)
   where month >= date '2025-01-01'
-slayer_query: {"query": {"source_model": "orders", "time_dimensions": [{"dimension": "order_date", "granularity": "month", "date_range": "2025"}], "measures": [{"formula": "sum(amount)", "name": "revenue"}, {"formula": "change(sum(amount))", "name": "revenue_change"}], "filters": ["contains(customers.tags, 'vip')"]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}, {"metric": "change(sum(orders.amount))", "alias": "revenue_change"}], "time_dimensions": [{"field": "orders.order_date", "granularity": "month", "date_range": ["2025"]}], "filters": ["contains(customers.tags, 'vip')"]}}
 compare: {keys: [month], values: [revenue, revenue_change]}

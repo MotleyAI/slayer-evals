@@ -9,7 +9,7 @@ truth_sql: |
   left join customers c on c.region_id = r.id
   left join orders o on o.customer_id = c.id and o.order_date >= date '2025-01-01'
   group by 1
-slayer_query: {"query": {"source_model": "regions", "dimensions": ["name"], "measures": [{"formula": "sum(iif(customers.orders.order_date >= '2025-01-01', 1, 0))", "name": "orders"}]}}
+slayer_query: {"query": {"population": "regions", "metrics": [{"metric": "sum(iif(customers.orders.order_date >= '2025-01-01', 1, 0))", "alias": "orders"}], "dimensions": ["regions.name"]}}
 naive_sql: |
   select r.name as region, count(o.id) as orders
   from regions r

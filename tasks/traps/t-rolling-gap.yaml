@@ -8,7 +8,7 @@ truth_sql: |
          (select sum(amount) from orders o
           where o.order_date >= m - interval 2 month and o.order_date < m + interval 1 month) as revenue_3m
   from unnest(generate_series(date '2024-09-01', date '2024-12-01', interval 1 month)) t(m)
-slayer_query: {"query": {"source_model": "orders", "time_dimensions": [{"dimension": "order_date", "granularity": "month", "date_range": ["2024-09-01", "2024-12-31"]}], "measures": [{"formula": "sum(amount, window='3m')", "name": "revenue_3m"}]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount, window='3m')", "alias": "revenue_3m"}], "time_dimensions": [{"field": "orders.order_date", "granularity": "month", "date_range": ["2024-09-01", "2024-12-31"]}]}}
 naive_sql: |
   with m as (select date_trunc('month', order_date) as month, sum(amount) as revenue from orders group by 1)
   select month, revenue_3m

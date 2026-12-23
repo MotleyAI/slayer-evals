@@ -7,5 +7,5 @@ truth_sql: |
   select region, sum(amount) as revenue from orders_flat
   where order_date >= date '2025-01-01' and order_date < date '2025-04-01'
   group by 1
-slayer_query: {"query": {"source_model": "orders", "dimensions": ["customers.regions.name"], "measures": [{"formula": "sum(amount)", "name": "revenue"}], "filters": ["order_date in '2025-Q1'"]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}], "dimensions": ["customers.regions.name"], "filters": ["orders.order_date in '2025-Q1'"]}}
 compare: {keys: [region], values: [revenue], extra_zero_rows: true}

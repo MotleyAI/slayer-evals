@@ -7,36 +7,14 @@ entities:
 - demo_database.orders.ordered_at
 - demo_database.orders.net_sales
 query:
+  population: orders
+  metrics:
+  - orders.net_sales
   dimensions:
-  - label: null
-    model: stores
-    name: name
-  distinct_dimension_values: true
-  filters: null
-  limit: null
-  main_time_dimension: null
-  measures:
-  - description: null
-    formula: net_sales
-    label: null
-    meta: null
-    name: null
-    type: null
-  name: null
-  offset: null
-  order: null
-  source_model: orders
+  - stores.name
   time_dimensions:
-  - date_range: null
-    dimension:
-      label: null
-      model: null
-      name: ordered_at
+  - field: orders.ordered_at
     granularity: month
-    label: null
-  to_many_handling: broadcast
-  variables: null
-  version: 4
   whole_periods_only: true
 version: 2
 ---

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from mcp.types import CallToolRequest, CallToolRequestParams, ListToolsRequest
+from mcp import Client
 
 from slayer_evals.core import (
     COVERED_ROWS,
@@ -22,9 +22,9 @@ from slayer_evals.core import (
 REPO = Path(__file__).resolve().parent.parent
 MCP_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "mcp"
 Q1_SLAYER_QUERY = {
-    "source_model": "orders_flat",
-    "dimensions": ["region", "city"],
-    "measures": [{"formula": "sum(amount, partition_by=region)", "name": "region_total"}],
+    "population": "orders_flat",
+    "dimensions": ["orders_flat.region", "orders_flat.city"],
+    "metrics": [{"metric": "sum(orders_flat.amount, partition_by=orders_flat.region)", "alias": "region_total"}],
 }
 
 
@@ -120,7 +120,9 @@ def make_jaffle_task(**overrides: Any) -> Task:
         "dataset": "jaffle",
         "prompt": "How many orders did we take in 2025?",
         "truth_sql": "select count(*) as orders from orders",
-        "slayer_query": {"query": {"source_model": "orders", "measures": [{"formula": "count(*)", "name": "orders"}]}},
+        "slayer_query": {
+            "query": {"population": "orders", "metrics": [{"metric": "count(orders.*)", "alias": "orders"}]}
+        },
         "compare": {"values": ["orders"]},
     }
     doc.update(overrides)
@@ -182,15 +184,14 @@ def servers_of(options: Any) -> dict[str, Any]:
 
 async def list_sdk_tools(server_config: Any) -> list[str]:
     """Tool names an in-process SDK MCP server advertises."""
-    server = server_config["instance"]
-    res = await server.request_handlers[ListToolsRequest](ListToolsRequest(method="tools/list"))
-    return sorted(t.name for t in res.root.tools)
+    async with Client(server_config["instance"]) as client:
+        res = await client.list_tools()
+    return sorted(t.name for t in res.tools)
 
 
 async def call_sdk_tool(server_config: Any, name: str, arguments: dict[str, Any]) -> tuple[bool, str]:
     """Call a tool of an in-process SDK MCP server; returns (is_error, text)."""
-    server = server_config["instance"]
-    req = CallToolRequest(method="tools/call", params=CallToolRequestParams(name=name, arguments=arguments))
-    res = await server.request_handlers[CallToolRequest](req)
-    text = "\n".join(c.text for c in res.root.content if c.type == "text")
-    return bool(res.root.isError), text
+    async with Client(server_config["instance"]) as client:
+        res = await client.call_tool(name, arguments)
+    text = "\n".join(c.text for c in res.content if c.type == "text")
+    return bool(res.is_error), text

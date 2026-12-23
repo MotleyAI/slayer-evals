@@ -5,5 +5,5 @@ prompt: >-
   orders (so a customer with many orders weighs more)?
 truth_sql: |
   select avg(c.credit) as avg_credit from orders o join customers c on o.customer_id = c.id
-slayer_query: {"query": {"source_model": {"source_name": "orders", "columns": [{"name": "customer_credit", "sql": "customers.credit", "type": "number"}]}, "measures": [{"formula": "avg(customer_credit)", "name": "avg_credit"}], "filters": ["customer_id is not null"]}}
+slayer_query: {"query": [{"name": "per_order", "population": "orders", "dimensions": ["orders.id", {"field": "orders.customers.credit", "alias": "credit"}], "filters": ["orders.customer_id is not null"]}, {"population": "per_order", "metrics": [{"metric": "avg(per_order.credit)", "alias": "avg_credit"}]}]}
 compare: {values: [avg_credit]}

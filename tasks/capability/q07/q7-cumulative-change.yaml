@@ -9,5 +9,5 @@ truth_sql: |
        c as (select month, revenue - lag(revenue) over (order by month) as change from m)
   select month, sum(change) over (order by month) as cumulative_change
   from c where month >= date '2025-01-01'
-slayer_query: {"query": {"source_model": "orders", "time_dimensions": [{"dimension": "order_date", "granularity": "month", "date_range": "2025"}], "measures": [{"formula": "cumsum(change(sum(amount)))", "name": "cumulative_change"}]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "cumsum(change(sum(orders.amount)))", "alias": "cumulative_change"}], "time_dimensions": [{"field": "orders.order_date", "granularity": "month", "date_range": ["2025"]}]}}
 compare: {keys: [month], values: [cumulative_change]}

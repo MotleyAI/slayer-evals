@@ -9,5 +9,5 @@ truth_sql: |
   from items i join orders o on o.id = i.order_id join supplies s on s.sku = i.sku
   where o.ordered_at >= '2025-01-01' and o.ordered_at < '2026-01-01'
   group by 1 order by total_cost desc limit 1
-slayer_query: {"query": [{"name": "sold", "source_model": "items", "dimensions": ["sku"], "measures": [{"formula": "count(*)", "name": "units"}], "filters": ["orders.ordered_at >= '2025-01-01'", "orders.ordered_at < '2026-01-01'"]}, {"source_model": {"source_name": "supplies", "joins": [{"target_model": "sold", "join_pairs": [["sku", "sku"]]}]}, "dimensions": ["name"], "measures": [{"formula": "sum(cost * sold.units) / 100.0", "name": "total_cost"}], "order": [{"column": "total_cost", "direction": "desc"}], "limit": 1}]}
+slayer_query: {"query": [{"name": "sold", "population": "items", "metrics": [{"metric": "count(items.*)", "alias": "units"}], "dimensions": ["items.sku"], "filters": ["orders.ordered_at >= '2025-01-01'", "orders.ordered_at < '2026-01-01'"]}, {"population": "supplies", "extensions": [{"dataset": "supplies", "relationships": [{"to": "sold", "from_columns": ["sku"], "to_columns": ["sku"]}]}], "metrics": [{"metric": "sum(supplies.cost * sold.units) / 100.0", "alias": "total_cost"}], "dimensions": ["supplies.name"], "order": [{"field": "total_cost", "direction": "desc"}], "limit": 1}]}
 compare: {values: [supply, total_cost]}

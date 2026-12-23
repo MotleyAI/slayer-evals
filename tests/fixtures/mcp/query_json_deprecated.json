@@ -1,0 +1,18 @@
+{
+ "slayer_version": "2.5.0",
+ "tool": "query",
+ "args": {
+  "query": {
+   "source_model": "orders",
+   "measures": [
+    {
+     "formula": "count(*)",
+     "name": "n"
+    }
+   ]
+  },
+  "format": "json"
+ },
+ "is_error": false,
+ "text": "{\n  \"data\": [\n    {\n      \"n\": 5016\n    }\n  ],\n  \"warnings\": [\n    {\n      \"kind\": \"deprecated_input\",\n      \"old\": \"source_model\",\n      \"new\": \"population\",\n      \"removal\": \"3.0\"\n    },\n    {\n      \"kind\": \"deprecated_input\",\n      \"old\": \"measures\",\n      \"new\": \"metrics\",\n      \"removal\": \"3.0\"\n    },\n    {\n      \"kind\": \"deprecated_input\",\n      \"old\": \"formula\",\n      \"new\": \"metric\",\n      \"removal\": \"3.0\"\n    },\n    {\n      \"kind\": \"deprecated_input\",\n      \"old\": \"count(*)\",\n      \"new\": \"count(orders.*)\",\n      \"removal\": \"3.0\"\n    },\n    \"source_model is deprecated and will be removed in SLayer 3.0; use population instead\",\n    \"measures is deprecated and will be removed in SLayer 3.0; use metrics instead\",\n    \"formula is deprecated and will be removed in SLayer 3.0; use metric instead\"\n  ],\n  \"attributes\": {\n    \"dimensions\": {},\n    \"metrics\": {\n      \"n\": {\n        \"label\": null,\n        \"format\": {\n          \"type\": \"integer\",\n          \"precision\": null,\n          \"symbol\": null\n        }\n      }\n    }\n  }\n}"
+}

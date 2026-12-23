@@ -29,8 +29,9 @@ Every trial gets two verdicts:
 A trial passes when both hold. **Correct is the comparison across profiles**: one raw SQL statement can express
 almost any answer, so single query is easier for the SQL agent than for the SLayer agents, which need the DSL to do
 the same in one query. The report also counts informational flags per trial — used Python, used raw SQL (the `sql`
-tool, or SQL handed to SLayer), edited models, hit query errors, ran several queries — which do not affect passing;
-every trace and full session transcript is kept for finer diagnosis. The grader is pure and deterministic, and matches
+tool, or SQL over the source tables handed to SLayer), used SLayer SQL (a `query` given a SLayer SQL statement, which
+is not raw SQL), edited datasets, hit query errors, ran several queries — which do not affect passing; every trace and
+full session transcript is kept for finer diagnosis. The grader is pure and deterministic, and matches
 columns by name first and by values second, so agents may name their columns freely.
 
 ## Suites
@@ -94,7 +95,7 @@ capabilities](https://motley.ai/blog-posts/four-open-source-semantic-layers-54-c
 | Q16 | Inline model extension | `q16-order-size` |
 | Q17 | Saved measures that compose | `q17-running-aov` |
 | Q18 | Time-bucket safety (error surfaced) | `q18-day-of-monthly` |
-| Q20 | Relative & typed filters | `q20-quarter-region`, `q20-last-three-months` (xfail) |
+| Q20 | Relative & typed filters | `q20-quarter-region`, `q20-last-three-months` |
 | Q21 | Calendar expressions | `q21-weekday-revenue` |
 | Q23 | Saved queries & refinement | `q23-monthly-by-region` |
 | Q24 | Nested results (flattened) | `q24-top-two-per-region` |
@@ -105,7 +106,8 @@ capabilities](https://motley.ai/blog-posts/four-open-source-semantic-layers-54-c
 Most rows are also covered by combo and trap tasks; the report counts a task under every row it covers. Two rows
 are deliberately left out: **Q19** (the agent and API surface — every task already exercises it) and **Q22**
 (nested source data — SLayer does not support it). Tasks marked `xfail` run but are reported separately until the
-linked issue is fixed: relative dates ("last three months") need SLayer's MCP server to pin "now".
+linked issue is fixed. A relative-date task ("last three months") pins its "today" with `now`: the agent's prompt
+starts with "Today is …", and SLayer's clock (`SLAYER_NOW`) is set to that date for its trials and its proof.
 
 ## Jaffle Shop sub-suite
 
@@ -167,8 +169,9 @@ in `traces/` and the full session transcript (every message and tool call) in `t
 
 Useful flags: `--tasks q1-region-total,q4-running-total`, `--suites jaffle,trap`, `--profiles slayer`, `--models claude-opus-5-5`,
 `--trials 3` with `--mode repeat` (N trials each) or `--mode until-pass` (stop at the first pass),
-`--concurrency 3`, `--max-turns 60`, `--timeout 900`, and `--slayer-command "/path/to/your/slayer"` to test a local
-SLayer checkout.
+`--concurrency 3`, `--max-turns 60`, `--timeout 900`, `--tool-search on|off` (see [Profiles](#profiles)), and
+`--slayer-command "/path/to/your/slayer"` to test a local SLayer checkout. By default the run uses SLayer 2.5.0, the
+release the benchmark pins.
 
 A run builds the datasets its tasks need (about a minute for the Jaffle Shop). To build them once and reuse them, run
 `poetry run slayer-evals build --out data`, which writes one directory per dataset, `data/bench/` and `data/jaffle/`
@@ -176,9 +179,13 @@ A run builds the datasets its tasks need (about a minute for the Jaffle Shop). T
 
 ## Profiles
 
-* **`slayer`** — the SLayer MCP server, verbatim, plus `submit_answer`.
+* **`slayer`** — the SLayer MCP server, verbatim, in its default flavour, plus `submit_answer`.
 * **`slayer+python`** — the same plus a Python tool (pandas, numpy, duckdb) running in a fresh subprocess with a
   sandboxed working directory, a clean environment, CPU and memory limits, and an audit log of file opens.
+* **`slayer-sql`**, **`slayer-sql+python`**, **`slayer-json`** and **`slayer-json+python`** — the same two, with
+  SLayer's server started in its SQL or JSON flavour (`slayer mcp … --flavor sql|json`). They run only once SLayer's
+  `mcp` command has the `--flavor` flag: before the first trial the run starts each distinct SLayer server command its
+  profiles use, and stops, naming the profiles and the server's error output, if one fails to start.
 * **`sql+python`** — no SLayer at all: a `sql` tool that runs one DuckDB statement per call on a read-only connection
   to the trial's copy of the database (external access off and locked, 60 s timeout, at most 1,000 rows), plus
   `submit_answer` and the same Python tool, which is not given the database. Tasks that name a saved SLayer definition
@@ -189,9 +196,14 @@ A run builds the datasets its tasks need (about a minute for the Jaffle Shop). T
 
 A run uses `slayer`, `slayer+python` and `sql+python` unless `--profiles` says otherwise.
 
+`--tool-search on` (the default, as in the Claude client) lets the agent load tool definitions on demand;
+`--tool-search off` sends the full tool list upfront, which is what a profile's served surface costs. Every trial pins
+the mode it was given, whatever the host sets.
+
 Every session is hermetic: an empty Claude config directory, no built-in tools, no settings, and exactly the profile's
 MCP servers, each connected (the trial aborts if any other server appears, or a declared one is missing or not
-connected). SLayer runs on its own copy of the database and store with an allow-listed environment. The system prompt
+connected). SLayer runs on its own copy of the database and store with an allow-listed environment, plus the task's
+pinned clock when it has one; a `SLAYER_NOW` set on the host never reaches it. The system prompt
 is short and generic and identical across profiles, except that the SLayer and Motley profiles are asked to request
 `query` results as JSON, and that on `jaffle` tasks the `sql+python` system prompt ends with the business rules; it
 never mentions SLayer or Motley features.
@@ -204,7 +216,7 @@ Motley and raw SQL side by side:
 ```bash
 poetry run slayer-evals run --subscription-auth --env-file .env.agents --dataset-dir data \
   --profiles slayer,motley,motley+python \
-  --motley-seed-cmd "/path/to/storyline/backend/scripts/eval_backend.sh seed" --motley-slayer-version 1.8.2
+  --motley-seed-cmd "/path/to/storyline/backend/scripts/eval_backend.sh seed" --motley-slayer-version 2.5.0
 ```
 
 * `--motley-seed-cmd` seeds one Motley org; it is required with a Motley profile. Storyline's `eval_backend.sh seed`
@@ -214,62 +226,72 @@ poetry run slayer-evals run --subscription-auth --env-file .env.agents --dataset
   out (600 s) ends that trial with `error`.
 * `--motley-slayer-version` is the SLayer version the Motley backend runs (storyline's `motley-slayer` pin); it is
   required with a Motley profile, and each Motley trial's results line records it, while the other profiles record the
-  local SLayer's version.
+  local SLayer's version. It must be 2.0 or newer: the stores the run seeds are SLayer 2.x documents, so the run
+  refuses an older or unparseable version.
 * `--motley-url` is the backend's MCP endpoint (default `http://localhost:8100/api/v1/mcp/`, the eval backend's). Its
   host must match the backend's `public_base_url`, or the backend answers 421.
 * Storyline's `docs/eval_org_seed.md` describes the eval backend and the seed.
 
 At start the run seeds one warm-up org per dataset its Motley trials use, which fills the embedding cache, and runs an
-MCP `initialize` as a warm-up user; the run stops if any of these fails. The report records the Motley URL and the
-server name and version `initialize` reports.
+MCP `initialize` and tool listing as a warm-up user; the run stops if any of these fails. The report records the
+Motley URL, the server name and version `initialize` reports, and the tool surface the server served.
 Two gaps on Motley's side show in its results: `q9-credit-by-status` is an expected failure in the Motley profiles
 until Motley's `query` returns result warnings, and Motley's `query` cannot yet run a saved query by name with
 `refine`, so saved-query tasks are answered with one inline query.
 
 ## Reading the report
 
-`report.md` starts with the run's metadata and a headline table of suite by profile and model, then a table of trap
-pitfall by profile, then one section per profile and model: a table of rows Q1–Q27 with trial counts for each
-criterion (a multi-row task counts under each of its rows), and a per-task table (pass rate k/N and pass^N for `repeat`; first-try pass, eventual
-pass and attempts for `until-pass`). Expected failures, totals (tokens, cost, time) and a digest of every failed
-trial follow: which criteria failed, why, and one line per SLayer or `sql` call the agent made. Regenerate a report offline
-with `poetry run slayer-evals report runs/<timestamp>`.
+`report.md` starts with the run's metadata (including the tool-search mode) and, when the run recorded them, the
+surface each profile was served: per MCP server, its tool count and the characters of its tool list and instructions.
+Every outcome count reads *correct / single query / both*, where both means the trial passed.
+
+* **Results by suite** — one row per suite plus an **all** row, one column per profile (and model). The trials column
+  holds the row's trial count when every cell has as many; otherwise each cell ends with `of <trials>`. A pivot of the
+  same shape breaks traps down by pitfall.
+* **Tokens by suite** — the same rows and columns, each cell *pass rate · tokens per task · tokens per pass*, where a
+  trial's tokens are its input, cache read, cache write and output tokens. Tokens per pass is what a correct
+  single-query answer cost in that profile.
+* **One section per profile and model** — a table of rows Q1–Q27 with outcome and flag counts (a multi-row task counts
+  under each of its rows), and a per-task table: trials, outcome counts and pass^N for `repeat` (attempts, outcome
+  counts, first-try and eventual pass for `until-pass`), then the measures as means over the task's trials: tokens,
+  turns, calls, help reads, argument errors (calls whose arguments did not fit the tool's input, apart from SLayer's
+  own errors), failed queries before the first successful one, and the first correct call with its time after the
+  prompt. A results file from before the measures existed shows "—" for every measure but tokens.
+* **Struggle signals** — per task and profile, the signals its scored trials raised: `help_before_query` (read help
+  before the first query), `repeated_error` (two consecutive calls of one tool returned the same error),
+  `assembled_answer` (correct, but from several queries rather than one) and `long_exploration` (at least 5 calls
+  other than queries, Python and the submission before the first query).
+
+Expected failures, totals (tokens, cost, time) and a digest of every failed trial follow: which criteria failed, why,
+and one line per SLayer, Motley or `sql` call the agent made, with the estimated tokens its result added to the next
+turn's prompt. Regenerate a report offline with `poetry run slayer-evals report runs/<timestamp>`.
+
+Each results line also carries the trial's measures, and each trace the input-side usage of every API turn and, per
+call, its turn, estimated result tokens and elapsed time, for finer analysis than the report shows.
 
 ## Baseline
 
 `results/baseline/` holds a committed run of every task of every suite in all five profiles with Claude Opus 5.5,
 run on 17 Nov 2026: its [report](results/baseline/report.md), results and normalized traces. It is a **single-trial
-snapshot**: each task ran once per profile, so individual rates are noisy; use `--trials` for stable numbers. The SLayer
-and SQL profiles ran on SLayer 1.8.5, the version the benchmark pins; the Motley profiles ran against a local Motley
-backend (`motley 1.30.0`, from storyline's `main`) whose SLayer is 1.8.2. Each results line records the SLayer
-version that answered it.
+snapshot**: each task ran once per profile, so individual rates are noisy; use `--trials` for stable numbers. It
+predates the move to SLayer 2.5 and the flavoured profiles: the SLayer and SQL profiles ran on SLayer 1.8.5, the
+version the benchmark pinned then, with tool search on, and the Motley profiles ran against a local Motley backend
+(`motley 1.30.0`, from storyline's `main`) whose SLayer is 1.8.2. Each results line records the SLayer version that
+answered it; the report is re-rendered by the current renderer, so its measures and served surfaces show "—" or are
+left out.
 
-| Suite | Profile | Trials | Correct | Single query | Passed |
-| --- | --- | --- | --- | --- | --- |
-| capability | `slayer` | 32 | 31 | 30 | 30 |
-| capability | `slayer+python` | 32 | 31 | 30 | 30 |
-| capability | `motley` | 31 | 30 | 27 | 27 |
-| capability | `motley+python` | 31 | 30 | 26 | 26 |
-| capability | `sql+python` | 33 (2 auto-failed) | 29 | 25 | 25 |
-| combo | `slayer` | 15 | 15 | 14 | 14 |
-| combo | `slayer+python` | 15 | 15 | 13 | 13 |
-| combo | `motley` | 15 | 15 | 12 | 12 |
-| combo | `motley+python` | 15 | 15 | 10 | 10 |
-| combo | `sql+python` | 15 (1 auto-failed) | 13 | 7 | 7 |
-| trap | `slayer` | 21 | 21 | 21 | 21 |
-| trap | `slayer+python` | 21 | 21 | 21 | 21 |
-| trap | `motley` | 21 | 21 | 19 | 19 |
-| trap | `motley+python` | 21 | 21 | 18 | 18 |
-| trap | `sql+python` | 21 | 21 | 20 | 20 |
-| jaffle | `slayer` | 24 | 23 | 19 | 18 |
-| jaffle | `slayer+python` | 24 | 22 | 17 | 16 |
-| jaffle | `motley` | 24 | 23 | 14 | 14 |
-| jaffle | `motley+python` | 24 | 23 | 12 | 12 |
-| jaffle | `sql+python` | 24 | 23 | 17 | 17 |
+Each cell is *correct / single query / both*:
 
-Expected failures are not counted: the relative-date task in every profile, `q9-credit-by-status` in the Motley
-profiles (their `query` drops result warnings) and `q27-tag-count-groups` in the four SLayer-backed profiles (SLayer's
-`length` counts repeated list elements). **Correct** is the comparison: the four semantic-layer profiles miss at most
+| Suite | Trials | `slayer` | `slayer+python` | `sql+python` | `motley` | `motley+python` |
+| --- | --- | --- | --- | --- | --- | --- |
+| capability | — | 31 / 30 / 30 of 32 | 31 / 30 / 30 of 32 | 29 / 25 / 25 of 33 (2 auto-failed) | 30 / 27 / 27 of 31 | 30 / 26 / 26 of 31 |
+| combo | 15 | 15 / 14 / 14 | 15 / 13 / 13 | 13 / 7 / 7 (1 auto-failed) | 15 / 12 / 12 | 15 / 10 / 10 |
+| trap | 21 | 21 / 21 / 21 | 21 / 21 / 21 | 21 / 20 / 20 | 21 / 19 / 19 | 21 / 18 / 18 |
+| jaffle | 24 | 23 / 19 / 18 | 22 / 17 / 16 | 23 / 17 / 17 | 23 / 14 / 14 | 23 / 12 / 12 |
+
+Expected failures were not counted: the relative-date task in every profile (before tasks could pin their clock),
+`q9-credit-by-status` in the Motley profiles (their `query` drops result warnings) and `q27-tag-count-groups` in the
+four SLayer-backed profiles (SLayer 1.8's `length` counted repeated list elements). **Correct** is the comparison: the four semantic-layer profiles miss at most
 one task per bench suite, and every profile answered every trap correctly. The profiles separate on single query: of
 the bench tasks, `slayer` and `slayer+python` lack a single-query answer on 3 and 4, `motley` and `motley+python` on 9
 and 13, and `sql+python` on 17, 8 of them combos.
@@ -283,9 +305,10 @@ Jaffle suite by business rule; the report lists each one with its SLayer, Motley
 ## Plugging in your own agent
 
 An agent is a class constructed with `model=` whose `async run(inp: AgentInput) -> AgentOutcome` gets only the prompt,
-the profile name and the trial environment (store and database copies, the SLayer command, credentials, budgets). It
-returns the submission (columns, rows, message) and a normalized `Trace`: the ordered tool calls with their arguments
-and raw result text, usage, cost, turns and end reason. Grading never sees your SDK's objects, so any agent works:
+the profile name and the trial environment (store and database copies, the SLayer command, credentials, budgets, the
+tool-search mode and the task's pinned date, if any). It returns the submission (columns, rows, message) and a
+normalized `Trace`: the ordered tool calls with their arguments, raw result text and (optionally) turn, estimated
+result tokens and elapsed time; the per-turn usage; usage, cost, turns and end reason. Grading never sees your SDK's objects, so any agent works:
 
 ```bash
 poetry run slayer-evals run --api-key-auth --env-file .env.agents --agent my_package.my_module:MyAgent
@@ -308,9 +331,9 @@ prompt: >-
 truth_sql: |
   with o as (...), rt as (...), g as (...)
   select g.region, o.ordered, rt.returned from g left join o ... left join rt ...
-slayer_query: {"query": {"source_model": "customers", "dimensions": ["regions.name"],
-               "measures": [{"formula": "sum(orders.amount)", "name": "ordered"},
-                            {"formula": "sum(returns.amount)", "name": "returned"}]}}
+slayer_query: {"query": {"population": "customers", "dimensions": ["regions.name"],
+               "metrics": [{"metric": "sum(orders.amount)", "alias": "ordered"},
+                           {"metric": "sum(returns.amount)", "alias": "returned"}]}}
 naive_sql: |
   select r.name as region, sum(o.amount) as ordered, sum(rt.amount) as returned
   from customers c left join regions r on ... left join orders o on ... left join returns rt on ...
@@ -320,8 +343,9 @@ compare: {keys: [region], values: [ordered, returned]}
 
 `covers` lists the rows (Q1–Q27 except Q19 and Q22) and pitfall kinds the task exercises; the suite follows from it.
 A Jaffle Shop task instead says `dataset: jaffle` and has no `covers`.
-`slayer_query` is the intended SLayer query, in the arguments of SLayer's MCP `query` tool; `naive_sql` (one statement
-or a list) is required on traps and forbidden elsewhere. `compare` sets the key and value columns, `tolerance`,
+`slayer_query` is the intended SLayer query, in the arguments of SLayer's MCP `query` tool and in SLayer 2.x spelling
+(a proof whose result carries SLayer's `deprecated_input` warning fails); `naive_sql` (one statement or a list) is
+required on traps and forbidden elsewhere. `now: 2026-01-15` pins a relative-date task's "today". `compare` sets the key and value columns, `tolerance`,
 `ordered`, `columns_exact`, `null_as_zero` (NULL equals 0 in value columns) and `extra_zero_rows` (an extra row for an
 empty group, all 0 or NULL, is ignored, for a question that asks after every group). `expect` turns the task into a refusal
 or warning task (one kind or a list), `uses_saved` names the saved SLayer definitions the prompt relies on, and `xfail`

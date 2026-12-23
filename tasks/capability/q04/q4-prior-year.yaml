@@ -8,5 +8,5 @@ truth_sql: |
   select a.month, a.revenue, b.revenue as prior_year_revenue
   from m a left join m b on b.month = a.month - interval 12 month
   where a.month between date '2025-01-01' and date '2025-03-01'
-slayer_query: {"query": {"source_model": "orders", "time_dimensions": [{"dimension": "order_date", "granularity": "month", "date_range": ["2025-01-01", "2025-03-31"]}], "measures": [{"formula": "sum(amount)", "name": "revenue"}, {"formula": "time_shift(sum(amount), -1, 'year')", "name": "prior_year_revenue"}]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}, {"metric": "time_shift(sum(orders.amount), -1, 'year')", "alias": "prior_year_revenue"}], "time_dimensions": [{"field": "orders.order_date", "granularity": "month", "date_range": ["2025-01-01", "2025-03-31"]}]}}
 compare: {keys: [month], values: [revenue, prior_year_revenue]}

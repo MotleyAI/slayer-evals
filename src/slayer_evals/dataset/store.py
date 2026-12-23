@@ -1,17 +1,20 @@
 """The SLayer store templates an agent starts from, one per dataset, and the build layout `<root>/<dataset>/`."""
 
 import asyncio
+import contextlib
 import datetime as dt
 import shutil
-from collections.abc import Iterable
+import warnings
+from collections.abc import Generator, Iterable
 from pathlib import Path
 
 import yaml
 from pydantic import BaseModel
+from slayer.core.deprecation import DeprecationFutureWarning
 from slayer.core.granularity import CustomGranularity
-from slayer.core.models import DatasourceConfig, SlayerModel
+from slayer.core.models import DatasourceConfig, SlayerDataset
+from slayer.core.warnings import SlayerWarning
 from slayer.engine.query_engine import SlayerQueryEngine
-from slayer.memories.help_seed import seed_help_memories
 from slayer.memories.service import MemoryService
 from slayer.storage.yaml_storage import YAMLStorage
 
@@ -25,10 +28,15 @@ STORE_DIR = "store"
 MODELS_DIR = Path(__file__).resolve().parent / "models"
 JAFFLE_DIR = Path(__file__).resolve().parent / "jaffle_store"
 JAFFLE_RULES = Path(__file__).resolve().parent / "jaffle_rules.md"
+DEPRECATION_KINDS = ("deprecated_input", "deprecated_spelling")
 GRANULARITIES = [
     CustomGranularity(name="fiscal_year", base="month", multiple=12, origin=dt.datetime(2023, 4, 1)),  # noqa: DTZ001 - SLayer origins are naive
     CustomGranularity(name="quarter_hour", base="minute", multiple=15),
 ]
+
+
+class StoreBuildError(RuntimeError):
+    pass
 
 
 class BuiltDataset(BaseModel):
@@ -44,9 +52,41 @@ def _datasource(dataset: Dataset, database: str) -> DatasourceConfig:
     return DatasourceConfig(name=name, type="duckdb", database=database)
 
 
-def _model_docs(models_dir: Path) -> list[dict]:
-    docs = [yaml.safe_load(f.read_text()) for f in sorted(models_dir.glob("*.yaml"))]
-    return sorted(docs, key=lambda d: bool(d.get("source_queries")))
+def _model_docs(models_dir: Path) -> list[tuple[Path, dict]]:
+    """The dataset documents, each after the datasets it relates to (a field may read them), query-backed ones last."""
+    docs = {f.stem: (f, yaml.safe_load(f.read_text())) for f in sorted(models_dir.glob("*.yaml"))}
+    ordered: list[str] = []
+
+    def visit(name: str, path: tuple[str, ...]) -> None:
+        if name in ordered or name not in docs:
+            return
+        if name in path:
+            raise StoreBuildError(f"datasets relate in a cycle: {' -> '.join((*path, name))}")
+        for rel in docs[name][1].get("relationships") or []:
+            visit(rel["to"], (*path, name))
+        ordered.append(name)
+
+    for name in sorted(docs, key=lambda n: (bool(docs[n][1].get("source_queries")), n)):
+        visit(name, ())
+    return [docs[n] for n in ordered]
+
+
+@contextlib.contextmanager
+def _no_deprecations(path: Path, reported: list[SlayerWarning] | None = None) -> Generator[None, None, None]:
+    """Fails naming `path` when SLayer reports a deprecated spelling while reading it (a warning, or in `reported`)."""
+    caught: list[warnings.WarningMessage] = []
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", DeprecationFutureWarning)
+            yield
+    finally:
+        for w in caught:
+            if not issubclass(w.category, DeprecationFutureWarning):
+                warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+    found = [str(w.message) for w in caught if issubclass(w.category, DeprecationFutureWarning)]
+    found += [w.human_message() for w in reported or [] if w.kind in DEPRECATION_KINDS]
+    if found:
+        raise StoreBuildError(f"{path.name} uses a deprecated SLayer spelling: {'; '.join(found)}")
 
 
 async def _save_memories(storage: YAMLStorage, memories_dir: Path) -> None:
@@ -57,9 +97,22 @@ async def _save_memories(storage: YAMLStorage, memories_dir: Path) -> None:
         meta = yaml.safe_load(front)
         query = meta.get("query")
         links = {k: v for k, v in query.items() if v is not None} if query else meta["entities"]
-        await service.save_memory(
-            id=path.stem, learning=body.strip(), description=meta["description"], linked_entities=links
-        )
+        with _no_deprecations(path):
+            await service.save_memory(
+                id=path.stem, learning=body.strip(), description=meta["description"], linked_entities=links
+            )
+
+
+async def _save_datasets(storage: YAMLStorage, models_dir: Path, datasource: str) -> None:
+    engine = SlayerQueryEngine(storage=storage)
+    try:
+        for path, doc in _model_docs(models_dir):
+            reported: list[SlayerWarning] = []
+            with _no_deprecations(path, reported):
+                dataset = SlayerDataset.model_validate({**doc, "data_source": datasource})
+                await engine.save_dataset(dataset, warnings_out=reported)
+    finally:
+        await engine.aclose()
 
 
 async def _fill_store(dataset: Dataset, store_dir: Path, db_path: Path) -> None:
@@ -67,17 +120,10 @@ async def _fill_store(dataset: Dataset, store_dir: Path, db_path: Path) -> None:
     # Query-backed models validate by dry-run, so build against the absolute path, then make it trial-relative.
     await storage.save_datasource(_datasource(dataset, str(db_path.resolve())))
     models_dir = MODELS_DIR if dataset == "bench" else JAFFLE_DIR / "models"
-    datasource = DATASET_SPECS[dataset].datasource
-    engine = SlayerQueryEngine(storage=storage)
-    try:
-        for doc in _model_docs(models_dir):
-            await engine.save_model(SlayerModel.model_validate({**doc, "data_source": datasource}))
-    finally:
-        await engine.aclose()
+    await _save_datasets(storage, models_dir, DATASET_SPECS[dataset].datasource)
     if dataset == "jaffle":
         await _save_memories(storage, JAFFLE_DIR / "memories")
     await storage.save_datasource(_datasource(dataset, DATASET_SPECS[dataset].db_file))
-    await seed_help_memories(storage=storage)
 
 
 def _build_database(dataset: Dataset, path: Path, seed: int | None) -> Path:

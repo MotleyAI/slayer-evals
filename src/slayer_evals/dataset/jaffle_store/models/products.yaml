@@ -1,51 +1,32 @@
-version: 12
 name: products
-sql_table: products
+source: products
 source_kind: table
-query_variables: {}
-columns:
+primary_key:
+- sku
+fields:
 - name: sku
-  sql: sku
-  type: TEXT
-  primary_key: true
-  unique: false
-  hidden: false
+  expression: sku
 - name: name
-  sql: name
-  type: TEXT
-  primary_key: false
-  unique: false
+  expression: name
   description: Product name.
   label: Product
-  hidden: false
 - name: type
-  sql: type
-  type: TEXT
-  primary_key: false
-  unique: false
+  expression: type
   description: Product category.
   label: Category
-  hidden: false
 - name: price
-  sql: price
-  type: INT
-  primary_key: false
-  unique: false
+  expression: price
+  datatype: Integer
   description: List price, in cents.
   label: Price (cents)
-  hidden: false
   format:
     type: integer
 - name: description
-  sql: description
-  type: TEXT
-  primary_key: false
-  unique: false
+  expression: description
   description: Product description.
   label: Description
-  hidden: false
-measures:
-- formula: sku:count_distinct
+metrics:
+- expression: count_distinct(sku)
   name: product_count
   label: Products
   description: Number of distinct products.
@@ -54,7 +35,7 @@ measures:
       type: integer
       symbol: null
       precision: 0
-- formula: price:avg / 100.0
+- expression: avg(price) / 100.0
   name: avg_price
   label: Average Price
   description: Average list price, in dollars.
@@ -65,9 +46,5 @@ measures:
       precision: 2
 aggregations:
 - name: dollars
-  formula: SUM({value}) / 100.0
-  params: []
+  expression: SUM({value}) / 100.0
   description: Sum of an integer-cents column expressed in dollars.
-joins: []
-filters: []
-hidden: false

@@ -7,10 +7,11 @@ transcript so a run can be reported and audited.
 ## Requirements
 
 ### Requirement: Run selection
-A run SHALL be selectable by task ids, covered rows, suites, profiles and models. The suites SHALL be `capability`,
-`combo`, `trap` and `jaffle`. The profiles SHALL be `slayer`, `slayer+python`, `sql+python`, `motley` and
-`motley+python`. The defaults SHALL be all tasks of every suite, the three profiles `slayer`, `slayer+python` and
-`sql+python`, model Opus 5.5 (`claude-opus-5-5`), and N = 1 trial; the Motley profiles run only when selected.
+A run SHALL be selectable by task ids, covered rows, suites, profiles and models, and SHALL take a tool-search mode,
+`on` or `off`. The suites SHALL be `capability`, `combo`, `trap` and `jaffle`. The profiles SHALL be those the agent
+harness defines. The defaults SHALL be all tasks of every suite, the three profiles `slayer`, `slayer+python` and
+`sql+python`, model Opus 5.5 (`claude-opus-5-5`), N = 1 trial and tool search `on`; the flavoured and Motley profiles
+run only when selected.
 
 #### Scenario: Row filter
 - **WHEN** a run is started with rows Q1 and Q4
@@ -22,7 +23,11 @@ A run SHALL be selectable by task ids, covered rows, suites, profiles and models
 
 #### Scenario: Default profiles
 - **WHEN** a run is started without a profile selection
-- **THEN** every selected task runs in `slayer`, `slayer+python` and `sql+python`, and in no Motley profile
+- **THEN** every selected task runs in `slayer`, `slayer+python` and `sql+python`, and in no flavoured or Motley profile
+
+#### Scenario: Tool-search mode
+- **WHEN** a run is started with tool search `off`, and another without a tool-search mode
+- **THEN** every trial of the first runs with tool search off and every trial of the second with tool search on
 
 ### Requirement: Run modes
 A run SHALL take a mode chosen at launch: `repeat`, which runs every selected (task, profile, model) N times; or
@@ -76,22 +81,44 @@ the mode from which credential happens to be present.
 - **THEN** the run refuses to start naming the missing variable
 
 ### Requirement: SLayer under test
-A run SHALL use the pinned SLayer release by default and accept an alternative `slayer` command (for a local checkout).
-It SHALL record the SLayer version, the agent SDK version, the model id, budgets, run mode, N and auth mode.
+A run SHALL use the pinned SLayer release (2.5.0) by default and accept an alternative `slayer` command (for a local
+checkout). Before the first trial it SHALL start each distinct SLayer server command its selected profiles use (the
+command, `mcp`, a store copy and the profile's server arguments), with the same sanitized environment as a trial and no
+`SLAYER_NOW`, complete an MCP `initialize` and list its tools; when a server fails to start, initialize or list its
+tools, the run MUST stop before any trial with an error naming every selected profile that uses that command and the
+end of the server's error output. It SHALL record the SLayer version, the agent SDK version, the model id, budgets,
+run mode, N, auth mode and tool-search mode.
 
 #### Scenario: Local SLayer override
 - **WHEN** a run is started with a custom SLayer command
 - **THEN** every trial launches that command and the recorded SLayer version is the one it reports
 
+#### Scenario: Unsupported server arguments stop the run
+- **WHEN** a run selects `slayer` and `slayer-sql` against a SLayer whose `mcp` command rejects `--flavor`
+- **THEN** the run stops before any trial with an error naming `slayer-sql` and the server's error output, and no results are written
+
+#### Scenario: One probe per distinct command
+- **WHEN** a run selects `slayer`, `slayer+python` and `slayer-json`
+- **THEN** exactly two SLayer servers are probed: one without and one with `--flavor json`
+
+#### Scenario: Host clock does not reach the probe
+- **WHEN** the host sets `SLAYER_NOW` and a run starts
+- **THEN** no probed server's environment has `SLAYER_NOW`
+
 ### Requirement: Run output
 A run SHALL write, under a timestamped run directory: one results line per trial (task, dataset, covers, profile,
-model, trial index, SLayer version, verdict with reasons, end reason, usage, cost, duration), the normalized trace and
-the raw transcript per trial, the run metadata, and the report. A results line's SLayer version SHALL be the version of
-the SLayer that answered the trial: the version the run recorded for the local SLayer, or, for a Motley trial, the
-Motley backend's SLayer version the run was given. Results SHALL be written as each trial completes, so an interrupted
-run keeps completed trials. A results line without a dataset SHALL read as dataset `bench`. A trial whose task is
-marked `xfail` for the trial's profile SHALL run and be reported separately from the pass rate; a trial in a profile
-the task's `xfail` does not name SHALL count normally.
+model, trial index, SLayer version, verdict with reasons, trial measures, end reason, usage, cost, duration), the
+normalized trace and the raw transcript per trial, the run metadata, and the report. The run metadata SHALL record, for
+every selected profile and every MCP server its sessions load, the number of tools served, the characters of the tool
+list (each tool's name, description and input schema as compact JSON) and the characters of the server's instructions:
+for a SLayer server from its probe, for the Motley server from the warm-up session, and for the `bench` server from the
+tools that profile's sessions register. A results line's SLayer version SHALL be the version of the SLayer that
+answered the trial: the version the run recorded for the local SLayer, or, for a Motley trial, the Motley backend's
+SLayer version the run was given. Results SHALL be written as each trial completes, so an interrupted run keeps
+completed trials. A results line without a dataset SHALL read as dataset `bench`, a results line without trial
+measures SHALL read as having none, and run metadata without a tool-search mode or served surfaces SHALL read as tool
+search `on` with no surfaces recorded. A trial whose task is marked `xfail` for the trial's profile SHALL run and be
+reported separately from the pass rate; a trial in a profile the task's `xfail` does not name SHALL count normally.
 
 #### Scenario: Interrupted run keeps results
 - **WHEN** a run is interrupted after some trials completed
@@ -101,13 +128,25 @@ the task's `xfail` does not name SHALL count normally.
 - **WHEN** a `jaffle` task's trial completes
 - **THEN** its results line records dataset `jaffle`
 
+#### Scenario: Results carry the measures
+- **WHEN** a trial completes
+- **THEN** its results line carries the trial measures that grading computed from its trace
+
+#### Scenario: Served surfaces recorded
+- **WHEN** a run in `slayer` and `sql+python` starts
+- **THEN** its metadata records the SLayer server's and the `bench` server's tool counts, tool-list sizes and instructions sizes for `slayer`, and the `bench` server's for `sql+python`, and the `bench` tool names recorded for each profile equal those its sessions register
+
+#### Scenario: Old run files load
+- **WHEN** a results line without measures and run metadata without a tool-search mode or surfaces are read
+- **THEN** they load with no measures, tool search `on` and no surfaces
+
 #### Scenario: Profile-scoped xfail
 - **WHEN** a task's `xfail` names only `motley` and `motley+python`, and the task runs in `slayer` and `motley`
 - **THEN** the `motley` trial's results line carries the xfail issue and the `slayer` trial's does not
 
 #### Scenario: Results line names its SLayer version
-- **WHEN** a run with the Motley backend's SLayer version `1.8.2` completes a trial in `slayer` and one in `motley`
-- **THEN** the `slayer` line carries the SLayer version recorded in the run metadata and the `motley` line carries `1.8.2`
+- **WHEN** a run with the Motley backend's SLayer version `2.5.0` completes a trial in `slayer` and one in `motley`
+- **THEN** the `slayer` line carries the SLayer version recorded in the run metadata and the `motley` line carries `2.5.0`
 
 #### Scenario: Results line without a version rejected
 - **WHEN** a report is generated from a results file whose line lacks the SLayer version
@@ -125,18 +164,19 @@ total like any other trial. In `until-pass` mode such a combination SHALL have e
 ### Requirement: Motley under test
 A run that selects a Motley profile SHALL take the Motley MCP URL (default `http://localhost:8100/api/v1/mcp/`), a
 seed command and the SLayer version the Motley backend runs, and MUST refuse to start, naming the missing option, when
-no seed command or no backend SLayer version is given. Before each Motley trial it SHALL run the seed command with
-`--user-id <id> --store <the trial's store copy> --db <the run's database file of the trial's dataset, as an absolute
-path>`, with the run's environment minus the Claude and Anthropic credentials, within the trial's concurrency slot,
-under a timeout, and SHALL stop the command and every process it started when the timeout passes or the run is
-interrupted. The user id SHALL match `[A-Za-z0-9_-]{1,64}`, SHALL be derived from the run directory and the trial, and
-SHALL differ between any two trials and between any two runs. A seed that fails or times out SHALL end that trial with
-end reason `error` and an error carrying the end of the seed's error output, without starting an agent. Before the
-first trial the run SHALL, for each dataset that the run's Motley trials use, seed one warm-up organization from that
-dataset's store and database under a user id of its own, and SHALL complete an MCP `initialize` with a warm-up user's
-id; any failure of either MUST stop the run before any trial, naming the cause. The run metadata SHALL record the
-Motley URL and the server name and version that `initialize` reports, and SHALL record neither when no Motley profile
-is selected.
+no seed command or no backend SLayer version is given. It MUST also refuse to start when the backend's SLayer version
+is not a valid version number, or is older than 2.0, saying that the Motley backend must run SLayer 2.x, since the
+stores it seeds are SLayer 2.x documents. Before each Motley trial it SHALL run the seed command with `--user-id <id>
+--store <the trial's store copy> --db <the run's database file of the trial's dataset, as an absolute path>`, with the
+run's environment minus the Claude and Anthropic credentials, within the trial's concurrency slot, under a timeout, and
+SHALL stop the command and every process it started when the timeout passes or the run is interrupted. The user id
+SHALL match `[A-Za-z0-9_-]{1,64}`, SHALL be derived from the run directory and the trial, and SHALL differ between any
+two trials and between any two runs. A seed that fails or times out SHALL end that trial with end reason `error` and an
+error carrying the end of the seed's error output, without starting an agent. Before the first trial the run SHALL, for
+each dataset that the run's Motley trials use, seed one warm-up organization from that dataset's store and database
+under a user id of its own, and SHALL complete an MCP `initialize` and list the tools with a warm-up user's id; any
+failure of either MUST stop the run before any trial, naming the cause. The run metadata SHALL record the Motley URL
+and the server name and version that `initialize` reports, and SHALL record neither when no Motley profile is selected.
 
 #### Scenario: Motley profile without a seed command
 - **WHEN** a run selects `motley` and gives no seed command
@@ -145,6 +185,10 @@ is selected.
 #### Scenario: Motley profile without the backend's SLayer version
 - **WHEN** a run selects `motley` with a seed command but no backend SLayer version
 - **THEN** it refuses to start, names the missing option, and seeds nothing
+
+#### Scenario: Motley backend on SLayer 1.x refused
+- **WHEN** a run selects `motley` with backend SLayer version `1.8.2`, `2.0rc1` or `garbage`
+- **THEN** it refuses to start and seeds nothing, saying that the backend must run SLayer 2.x (or that the version is invalid); with `2.0.0`, `2.5.0` or `10.0` it starts
 
 #### Scenario: Seed before each Motley trial
 - **WHEN** a Motley trial runs
@@ -168,7 +212,7 @@ is selected.
 
 #### Scenario: Motley metadata
 - **WHEN** a run with a Motley profile completes
-- **THEN** its metadata records the Motley URL and the server name and version reported by `initialize`
+- **THEN** its metadata records the Motley URL, the server name and version reported by `initialize`, and the Motley server's tool count, tool-list size and instructions size from the warm-up session
 
 ### Requirement: Datasets of a run
 A run SHALL build, or load from a given build directory, only the datasets its selected tasks use. A given build

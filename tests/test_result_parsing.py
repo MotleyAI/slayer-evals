@@ -1,12 +1,13 @@
 """Parsing captured `slayer mcp` query responses (markdown, JSON array, JSON object)."""
 
+import importlib.metadata
 import json
 
 import pytest
 
 from slayer_evals.core import Compare, ParsedResult, error_kind
 from slayer_evals.grading import match_tables
-from tests.helpers import mcp_fixture
+from tests.helpers import MCP_FIXTURES, mcp_fixture
 
 PAIRS = [
     ("query_markdown", "query_json"),
@@ -14,6 +15,8 @@ PAIRS = [
     ("query_markdown_truncated", "query_json_truncated"),
     ("query_markdown_dates", "query_json_dates"),
 ]
+# Markdown abbreviates large running totals ("10.1K"), so those columns are compared in JSON only.
+MARKDOWN_ROUNDED = {"query_markdown_dates": ["running"]}
 
 
 def parse(name: str) -> ParsedResult:
@@ -27,14 +30,15 @@ def test_markdown_and_json_parse_alike(md: str, js: str):
     a, b = parse(md), parse(js)
     assert a.columns == b.columns
     assert len(a.rows) == len(b.rows)
-    ok = match_tables(truth=b, result=a, compare=Compare(keys=list(b.columns)))
+    keys = [c for c in b.columns if c not in MARKDOWN_ROUNDED.get(md, [])]
+    ok = match_tables(truth=b, result=a, compare=Compare(keys=keys))
     assert ok.ok, ok.reason
     assert sorted(w.kind for w in a.warnings) == sorted(w.kind for w in b.warnings)
 
 
 def test_bare_json_array_parses():
     p = parse("query_json")
-    assert p.columns == ["orders_flat.region", "orders_flat.city", "orders_flat.rev", "orders_flat.region_total"]
+    assert p.columns == ["orders_flat.region", "orders_flat.city", "rev", "region_total"]
     assert p.warnings == []
     assert any(r[0] is None for r in p.rows)
 
@@ -42,20 +46,20 @@ def test_bare_json_array_parses():
 def test_markdown_values_are_typed():
     p = parse("query_markdown")
     flat = [v for r in p.rows for v in r]
-    assert 705.0 in flat
+    assert 677.83 in flat
     assert any(isinstance(v, float) for v in flat)
     assert None in flat
 
 
 def test_markdown_footer_is_not_rows():
     p = parse("query_markdown_nulls")
-    assert p.columns == ["customers.regions.name", "customers.n"]
-    assert len(p.rows) == 3
+    assert p.columns == ["regions.name", "n"]
+    assert len(p.rows) == 5
     assert [None, 1] in p.rows
 
 
 def test_markdown_warning_kind_inferred():
-    assert [w.kind for w in parse("query_markdown_warning").warnings] == ["broadcast"]
+    assert [w.kind for w in parse("query_markdown_warning").warnings] == ["associated"]
 
 
 def test_truncation_reported():
@@ -78,7 +82,9 @@ def test_empty_json_result():
     assert p.rows == []
 
 
-@pytest.mark.parametrize("name", ["create_model_from_query", "list_datasources", "models_summary"])
+@pytest.mark.parametrize(
+    "name", ["create_dataset_from_query", "create_dataset_sql", "list_datasources", "datasets_summary"]
+)
 def test_non_query_text_is_not_a_result(name: str):
     assert ParsedResult.from_text(mcp_fixture(name)["text"]) is None
 
@@ -86,7 +92,7 @@ def test_non_query_text_is_not_a_result(name: str):
 @pytest.mark.parametrize(
     "name, kind",
     [
-        ("query_error_granularity", "TimeDimensionColumnError"),
+        ("query_error_granularity", "TimeDimensionFieldError"),
         ("query_error_reaggregation", "ReaggregationError"),
         ("query_error_unknown_column", "UnknownReferenceError"),
     ],
@@ -95,6 +101,21 @@ def test_error_kind(name: str, kind: str):
     fx = mcp_fixture(name)
     assert fx["is_error"]
     assert error_kind(fx["text"]) == kind
+
+
+def test_deprecated_spelling_warns():
+    assert {w.kind for w in parse("query_json_deprecated").warnings} == {"deprecated_input"}
+
+
+def test_slayer_sql_result_parses():
+    p = parse("query_slayer_sql")
+    assert p.columns == ["status", "n"]
+    assert len(p.rows) == 2
+
+
+@pytest.mark.parametrize("path", sorted(p for p in MCP_FIXTURES.glob("*.json") if p.name != "tool_names.json"))
+def test_fixtures_captured_from_the_pinned_slayer(path):
+    assert json.loads(path.read_text())["slayer_version"] == importlib.metadata.version("motley-slayer")
 
 
 def test_error_kind_none_for_plain_text():

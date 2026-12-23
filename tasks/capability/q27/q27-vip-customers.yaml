@@ -4,5 +4,5 @@ prompt: >-
   How many customers carry the tag vip?
 truth_sql: |
   select count(*) as customers from customers where list_contains(list_filter(tags, x -> x is not null), 'vip')
-slayer_query: {"query": {"source_model": "customers", "measures": [{"formula": "count(*)", "name": "customers"}], "filters": ["contains(tags, 'vip')"]}}
+slayer_query: {"query": {"population": "customers", "metrics": [{"metric": "count(customers.*)", "alias": "customers"}], "filters": ["contains(customers.tags, 'vip')"]}}
 compare: {values: [customers]}

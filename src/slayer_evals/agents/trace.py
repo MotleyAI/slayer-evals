@@ -5,7 +5,7 @@ from typing import Any
 
 from claude_agent_sdk import AssistantMessage, ResultMessage, ToolResultBlock, ToolUseBlock, UserMessage
 
-from slayer_evals.core import EndReason, ParsedResult, Profile, PythonAudit, ToolCall, Trace, Usage
+from slayer_evals.core import EndReason, ParsedResult, Profile, PythonAudit, ToolCall, Trace, TurnUsage, Usage
 
 PYTHON_TOOL = "python"
 # Tools whose successful results are tables.
@@ -66,33 +66,77 @@ def _fallback_usage(messages: list[Any]) -> tuple[Usage, int]:
     return usage, len(seen)
 
 
+def _turn_usage(raw: dict[str, Any] | None) -> TurnUsage:
+    inp, _, read, write = _usage(raw)
+    return TurnUsage(input_tokens=inp, cache_read_tokens=read, cache_write_tokens=write)
+
+
+def _estimate_result_tokens(calls: list[ToolCall], turns: list[TurnUsage]) -> None:
+    """Each call's share of its turn's prompt growth to the next turn, by result length (equal when all are empty)."""
+    for turn in range(1, len(turns)):
+        growth = turns[turn].prompt_tokens - turns[turn - 1].prompt_tokens
+        issued = [c for c in calls if c.turn == turn]
+        if growth <= 0 or not issued:
+            continue
+        lengths = [len(c.result_text) for c in issued]
+        total = sum(lengths)
+        for call, length in zip(issued, lengths, strict=True):
+            call.result_tokens = round(growth * (length / total if total else 1 / len(issued)))
+
+
+class _Calls:
+    """Tool calls in issue order, with each API turn's input usage, filled message by message."""
+
+    def __init__(self, received_s: list[float] | None):
+        self.received_s = received_s
+        self.calls: dict[str, ToolCall] = {}
+        self.turn_ids: dict[str, int] = {}
+        self.turn_usage: list[TurnUsage] = []
+
+    def issued(self, k: int, msg: AssistantMessage) -> None:
+        mid = msg.message_id or f"anon-{k}"
+        if mid not in self.turn_ids:
+            self.turn_ids[mid] = len(self.turn_ids) + 1
+            self.turn_usage.append(_turn_usage(msg.usage))
+        for block in msg.content:
+            if isinstance(block, ToolUseBlock):
+                tool = tool_name(block.name)
+                self.calls[block.id] = ToolCall(tool=tool, args=dict(block.input), turn=self.turn_ids[mid])
+
+    def answered(self, k: int, msg: UserMessage) -> None:
+        for block in msg.content if isinstance(msg.content, list) else []:
+            if not isinstance(block, ToolResultBlock) or block.tool_use_id not in self.calls:
+                continue
+            call = self.calls[block.tool_use_id]
+            call.result_text = result_text(block.content)
+            call.is_error = bool(block.is_error)
+            if self.received_s is not None and k < len(self.received_s):
+                call.elapsed_s = self.received_s[k]
+            if call.tool in TABLE_TOOLS and not call.is_error:
+                call.parsed = ParsedResult.from_text(call.result_text)
+
+
 def normalize_messages(
     messages: list[Any],
     end_reason: EndReason,
     error: str | None = None,
     python_audits: list[PythonAudit] | None = None,
     profile: Profile = "slayer",
+    received_s: list[float] | None = None,
 ) -> Trace:
-    order: list[str] = []
-    calls: dict[str, ToolCall] = {}
+    """`received_s[k]`: when message `k` arrived, in seconds after the prompt was sent."""
+    seen = _Calls(received_s)
     result: ResultMessage | None = None
-    for msg in messages:
+    for k, msg in enumerate(messages):
         if isinstance(msg, AssistantMessage):
-            for block in msg.content:
-                if isinstance(block, ToolUseBlock):
-                    order.append(block.id)
-                    calls[block.id] = ToolCall(tool=tool_name(block.name), args=dict(block.input))
-        elif isinstance(msg, UserMessage) and isinstance(msg.content, list):
-            for block in msg.content:
-                if isinstance(block, ToolResultBlock) and block.tool_use_id in calls:
-                    call = calls[block.tool_use_id]
-                    call.result_text = result_text(block.content)
-                    call.is_error = bool(block.is_error)
-                    if call.tool in TABLE_TOOLS and not call.is_error:
-                        call.parsed = ParsedResult.from_text(call.result_text)
+            seen.issued(k, msg)
+        elif isinstance(msg, UserMessage):
+            seen.answered(k, msg)
         elif isinstance(msg, ResultMessage):
             result = msg
-    ordered = [calls[i] for i in order]
+    turn_usage = seen.turn_usage
+    ordered = list(seen.calls.values())
+    _estimate_result_tokens(ordered, turn_usage)
     audits = iter(python_audits or [])
     for call in ordered:
         if call.tool == PYTHON_TOOL:
@@ -105,7 +149,14 @@ def normalize_messages(
         usage, turns = _fallback_usage(messages)
         cost = None
     return Trace(
-        profile=profile, calls=ordered, usage=usage, cost_usd=cost, turns=turns, end_reason=end_reason, error=error
+        profile=profile,
+        calls=ordered,
+        turn_usage=turn_usage,
+        usage=usage,
+        cost_usd=cost,
+        turns=turns,
+        end_reason=end_reason,
+        error=error,
     )
 
 

@@ -1,25 +1,26 @@
 {
+ "slayer_version": "2.5.0",
  "tool": "query",
  "args": {
   "query": {
-   "source_model": "orders_flat",
+   "population": "orders_flat",
    "dimensions": [
-    "region",
-    "city"
+    "orders_flat.region",
+    "orders_flat.city"
    ],
-   "measures": [
+   "metrics": [
     {
-     "formula": "sum(amount)",
-     "name": "rev"
+     "metric": "sum(orders_flat.amount)",
+     "alias": "rev"
     },
     {
-     "formula": "sum(amount, partition_by=region)",
-     "name": "region_total"
+     "metric": "sum(orders_flat.amount, partition_by=orders_flat.region)",
+     "alias": "region_total"
     }
    ]
   },
   "format": "json"
  },
  "is_error": false,
- "text": "[{\"orders_flat.region\": \"South\", \"orders_flat.city\": \"Rome\", \"orders_flat.rev\": 695.0, \"orders_flat.region_total\": 890.0}, {\"orders_flat.region\": null, \"orders_flat.city\": \"Paris\", \"orders_flat.rev\": 280.0, \"orders_flat.region_total\": 310.0}, {\"orders_flat.region\": \"North\", \"orders_flat.city\": \"Bergen\", \"orders_flat.rev\": 335.0, \"orders_flat.region_total\": 705.0}, {\"orders_flat.region\": \"South\", \"orders_flat.city\": \"Oslo\", \"orders_flat.rev\": 195.0, \"orders_flat.region_total\": 890.0}, {\"orders_flat.region\": \"North\", \"orders_flat.city\": \"Oslo\", \"orders_flat.rev\": 370.0, \"orders_flat.region_total\": 705.0}, {\"orders_flat.region\": null, \"orders_flat.city\": null, \"orders_flat.rev\": 30.0, \"orders_flat.region_total\": 310.0}]"
+ "text": "[{\"orders_flat.region\": \"East\", \"orders_flat.city\": \"Prague\", \"rev\": 32254.819999999985, \"region_total\": 68738.69999999997}, {\"orders_flat.region\": \"East\", \"orders_flat.city\": \"Vienna\", \"rev\": 36483.879999999976, \"region_total\": 68738.69999999997}, {\"orders_flat.region\": \"North\", \"orders_flat.city\": \"Bergen\", \"rev\": 56068.28999999996, \"region_total\": 109334.75999999994}, {\"orders_flat.region\": \"North\", \"orders_flat.city\": \"Oslo\", \"rev\": 28939.53, \"region_total\": 109334.75999999994}, {\"orders_flat.region\": \"North\", \"orders_flat.city\": \"Trondheim\", \"rev\": 24326.939999999988, \"region_total\": 109334.75999999994}, {\"orders_flat.region\": \"South\", \"orders_flat.city\": \"Naples\", \"rev\": 28128.550000000007, \"region_total\": 104269.89999999994}, {\"orders_flat.region\": \"South\", \"orders_flat.city\": \"Oslo\", \"rev\": 26339.030000000002, \"region_total\": 104269.89999999994}, {\"orders_flat.region\": \"South\", \"orders_flat.city\": \"Rome\", \"rev\": 49802.31999999996, \"region_total\": 104269.89999999994}, {\"orders_flat.region\": \"West\", \"orders_flat.city\": \"Lisbon\", \"rev\": 29471.18, \"region_total\": 49151.790000000015}, {\"orders_flat.region\": \"West\", \"orders_flat.city\": \"Porto\", \"rev\": 19680.61000000001, \"region_total\": 49151.790000000015}, {\"orders_flat.region\": null, \"orders_flat.city\": \"Paris\", \"rev\": 677.83, \"region_total\": 1193.3}, {\"orders_flat.region\": null, \"orders_flat.city\": null, \"rev\": 515.47, \"region_total\": 1193.3}]"
 }

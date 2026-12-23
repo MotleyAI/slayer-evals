@@ -9,5 +9,5 @@ truth_sql: |
              from customers c left join regions r on c.region_id = r.id group by 1)
   select o.region, o.revenue, c.total_credit
   from o left join c on o.region is not distinct from c.region
-slayer_query: {"query": {"source_model": "orders", "dimensions": ["customers.regions.name"], "measures": [{"formula": "sum(amount)", "name": "revenue"}, {"formula": "sum(customers.credit)", "name": "total_credit"}]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}, {"metric": "sum(customers.credit)", "alias": "total_credit"}], "dimensions": ["customers.regions.name"]}}
 compare: {keys: [region], values: [revenue, total_credit], extra_zero_rows: true}

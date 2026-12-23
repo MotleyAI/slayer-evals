@@ -139,7 +139,7 @@ def test_every_shape_parses_alike():
 @pytest.mark.parametrize(
     ("name", "kind"),
     [
-        ("query_error_granularity", "TimeDimensionColumnError"),
+        ("query_error_granularity", "TimeDimensionFieldError"),
         ("query_error_reaggregation", "ReaggregationError"),
         ("query_error_unknown_column", "UnknownReferenceError"),
     ],
@@ -152,8 +152,8 @@ def test_prefixed_error_kind(name: str, kind: str):
     ("text", "kind"),
     [
         (
-            "TimeDimensionColumnError: A time dimension must reference a raw date column; 'month' is already bucketed.",
-            "TimeDimensionColumnError",
+            "TimeDimensionFieldError: A time dimension must reference a raw date column; 'month' is already bucketed.",
+            "TimeDimensionFieldError",
         ),
         ("ReaggregationError: cannot re-aggregate avg(amount)", "ReaggregationError"),
         ("QueryTypeException: the query is not a list of stages", "QueryTypeException"),
@@ -171,8 +171,8 @@ def test_bare_error_kind(text: str, kind: str):
         "Invalid arguments: 'measures' must be a list",
         "Model 'x' created.",
         "Unknown model 'orders_x'. Use inspect to list models.",
-        "TimeDimensionColumnError:no space after the colon",
-        "The query failed. TimeDimensionColumnError: not at the start",
+        "TimeDimensionFieldError:no space after the colon",
+        "The query failed. TimeDimensionFieldError: not at the start",
         "",
     ],
 )

@@ -1,41 +1,26 @@
-version: 12
 name: tweets
-sql_table: tweets
+source: tweets
 source_kind: table
-query_variables: {}
-columns:
+primary_key:
+- id
+fields:
 - name: id
-  sql: id
-  type: TEXT
-  primary_key: true
-  unique: false
-  hidden: false
+  expression: id
 - name: user_id
-  sql: user_id
-  type: TEXT
-  primary_key: false
-  unique: false
+  expression: user_id
   description: Customer who tweeted.
   label: Customer ID
-  hidden: false
 - name: tweeted_at
-  sql: tweeted_at
-  type: TIMESTAMP
-  primary_key: false
-  unique: false
+  expression: tweeted_at
+  datatype: DateTime
   description: When the tweet was posted.
   label: Tweet Date
-  hidden: false
 - name: content
-  sql: content
-  type: TEXT
-  primary_key: false
-  unique: false
+  expression: content
   description: Tweet text.
   label: Tweet
-  hidden: false
-measures:
-- formula: id:count
+metrics:
+- expression: count(id)
   name: tweet_count
   label: Tweets
   description: Number of tweets.
@@ -44,13 +29,11 @@ measures:
       type: integer
       symbol: null
       precision: 0
-aggregations: []
-joins:
-- target_model: customers
-  join_pairs:
-  - - user_id
-    - id
-  join_type: left
+relationships:
+- to: customers
+  from_columns:
+  - user_id
+  to_columns:
+  - id
   cardinality: many_to_one
-filters: []
-hidden: false
+  trusted: true

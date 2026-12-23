@@ -13,5 +13,5 @@ truth_sql: |
     from ct join rev on rev.customer_id = ct.id)
   where rk <= 2
 # One stage once a rank can partition by a list element (DEV-1932).
-slayer_query: {"query": [{"name": "per_tag_customer", "source_model": "orders", "dimensions": ["customers.tags.value", "customers.id", "customers.name"], "measures": [{"formula": "sum(amount)", "name": "revenue"}], "to_many_handling": "associate"}, {"source_model": "per_tag_customer", "dimensions": ["customers__tags__value", "customers__id", "customers__name"], "measures": [{"formula": "sum(revenue)", "name": "customer_revenue"}], "filters": ["rank(sum(revenue), partition_by=customers__tags__value, direction='desc') <= 2"]}]}
+slayer_query: {"query": [{"name": "per_tag_customer", "population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}], "dimensions": ["customers.tags.value", "customers.id", "customers.name"], "to_many_handling": "associate"}, {"population": "per_tag_customer", "metrics": [{"metric": "sum(per_tag_customer.revenue)", "alias": "customer_revenue"}], "dimensions": ["per_tag_customer.customers__tags__value", "per_tag_customer.customers__id", "per_tag_customer.customers__name"], "filters": ["rank(sum(per_tag_customer.revenue), partition_by=per_tag_customer.customers__tags__value, direction='desc') <= 2"]}]}
 compare: {keys: [tag, customer_id, name], values: [revenue]}

@@ -12,5 +12,5 @@ truth_sql: |
   from (select *, rank() over (partition by region order by revenue desc) as rk from cr) cr
   join rt on rt.region = cr.region
   where rk <= 2
-slayer_query: {"query": {"source_model": "orders_flat", "dimensions": ["region", "customer_id"], "measures": [{"formula": "sum(amount)", "name": "revenue"}, {"formula": "sum(amount, partition_by=region)", "name": "region_revenue"}], "filters": ["region is not null", "customer_id is not null", "rank(sum(amount), partition_by=region, direction='desc') <= 2"]}}
+slayer_query: {"query": {"population": "orders_flat", "metrics": [{"metric": "sum(orders_flat.amount)", "alias": "revenue"}, {"metric": "sum(orders_flat.amount, partition_by=orders_flat.region)", "alias": "region_revenue"}], "dimensions": ["orders_flat.region", "orders_flat.customer_id"], "filters": ["orders_flat.region is not null", "orders_flat.customer_id is not null", "rank(sum(orders_flat.amount), partition_by=orders_flat.region, direction='desc') <= 2"]}}
 compare: {keys: [region, customer_id], values: [revenue, region_revenue]}

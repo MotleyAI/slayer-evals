@@ -6,5 +6,5 @@ prompt: >-
 truth_sql: |
   select isodow(order_date) as day_of_week, sum(amount) as revenue from orders
   where order_date >= date '2025-01-01' group by 1
-slayer_query: {"query": {"source_model": "orders", "dimensions": [{"expression": "date_part('day_of_week', order_date)", "name": "day_of_week"}], "measures": [{"formula": "sum(amount)", "name": "revenue"}], "filters": ["order_date >= '2025-01-01'"]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}], "dimensions": [{"field": "date_part('day_of_week', orders.order_date)", "alias": "day_of_week"}], "filters": ["orders.order_date >= '2025-01-01'"]}}
 compare: {keys: [day_of_week], values: [revenue]}

@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import json
 import os
 import re
 import shlex
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp import Client
 
 import slayer_evals.cli as cli_module
 import slayer_evals.runner.run as run_module
@@ -23,7 +25,7 @@ from slayer_evals.core import DATASET_SPECS, DEFAULT_PROFILES, PROFILES, RunMeta
 from slayer_evals.dataset import BuiltDataset
 from slayer_evals.runner import MotleyWarmUpError, RunConfig, motley_user_id, run_benchmark
 from tests.fake_agents import STATE_ENV, recorded_runs
-from tests.fake_motley import SERVER_NAME, SERVER_VERSION, FakeMotley, fake_motley
+from tests.fake_motley import INSTRUCTIONS, SERVER_NAME, SERVER_VERSION, FakeMotley, fake_motley
 from tests.fake_seed import FAIL_EXIT, NOISE_MARKER, seed_calls
 from tests.helpers import REPO, write_task
 
@@ -33,8 +35,8 @@ MODEL = "claude-opus-5-5"
 SEED_SCRIPT = REPO / "tests" / "fake_seed.py"
 USER_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 CREDENTIALS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
-MOTLEY_SLAYER = "1.8.2"
-SLAYER_QUERY = {"query": {"source_model": "orders", "measures": [{"formula": "sum(amount)", "name": "v"}]}}
+MOTLEY_SLAYER = "2.4.1"
+SLAYER_QUERY = {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "v"}]}}
 
 
 def task_doc(tid: str, row: str, prompt: str = "ANSWER 7", **kw: Any) -> dict[str, Any]:
@@ -604,3 +606,60 @@ def test_readme_documents_the_motley_profiles():
         "eval_org_seed.md",
     ):
         assert text in readme, text
+
+
+# The Motley backend must run SLayer 2.x
+
+
+@pytest.mark.parametrize(
+    ("version", "problem"), [("1.8.2", "SLayer 2"), ("2.0rc1", "SLayer 2"), ("garbage", "invalid")]
+)
+def test_motley_backend_below_slayer_2_refused(
+    tmp_path: Path, built: BuiltDataset, agent_state: Path, motley: FakeMotley, version: str, problem: str
+):
+    td = tasks_dir_with(tmp_path, task_doc("a", "Q1"))
+    cfg = motley_config(tmp_path, built, td, motley, motley_slayer_version=version)
+    with pytest.raises(ValueError, match=problem):
+        run_benchmark(cfg, environ=ENV)
+    assert seed_calls(tmp_path / "seeds") == []
+    assert recorded_runs(agent_state) == []
+    assert all_results(tmp_path / "runs") == []
+
+
+@pytest.mark.parametrize("version", ["2.0.0", "2.5.0", "10.0"])
+def test_motley_backend_on_slayer_2_starts(
+    tmp_path: Path, built: BuiltDataset, agent_state: Path, motley: FakeMotley, version: str
+):
+    td = tasks_dir_with(tmp_path, task_doc("a", "Q1"))
+    run_dir = run_benchmark(motley_config(tmp_path, built, td, motley, motley_slayer_version=version), environ=ENV)
+    assert [r.slayer_version for r in results(run_dir)] == [version]
+
+
+async def _motley_tools(url: str) -> tuple[list[Any], str]:
+    async with Client(url) as client:
+        return list((await client.list_tools()).tools), client.instructions or ""
+
+
+def test_motley_surface_from_the_warm_up(tmp_path: Path, built: BuiltDataset, agent_state: Path):
+    with fake_motley(tmp_path / "own-motley") as server:
+        td = tasks_dir_with(tmp_path, task_doc("a", "Q1"))
+        run_dir = run_benchmark(motley_config(tmp_path, built, td, server), environ=ENV)
+        tools, instructions = asyncio.run(_motley_tools(server.url))
+    raw = json.loads((run_dir / "metadata.json").read_text())
+    surfaces = {(s["profile"], s["server"]): s for s in raw["surfaces"]}
+    assert set(surfaces) == {("motley", "motley"), ("motley", "bench")}
+    motley = surfaces[("motley", "motley")]
+    assert motley["tools"] == len(tools) == 2
+    assert sorted(motley["tool_names"]) == ["inspect", "query"]
+    chars = sum(
+        len(
+            json.dumps(
+                {"name": t.name, "description": t.description, "inputSchema": t.input_schema}, separators=(",", ":")
+            )
+        )
+        for t in tools
+    )
+    assert motley["tool_list_chars"] == chars
+    assert motley["instructions_chars"] == len(instructions) == len(INSTRUCTIONS)
+    assert surfaces[("motley", "bench")]["tool_names"] == ["submit_answer"]
+    assert motley_user_id(run_dir, "warm-up:bench") in server.user_ids_by_method()["tools/list"]

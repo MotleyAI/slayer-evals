@@ -1,7 +1,9 @@
 name: campaigns
-sql_table: campaigns
-columns:
-  - {name: id, type: number, primary_key: true}
-  - {name: name, type: string}
-  - {name: channel, type: string}
-  - {name: start_date, type: date}
+source: campaigns
+primary_key:
+- id
+fields:
+- {name: id, datatype: Float}
+- {name: name}
+- {name: channel}
+- {name: start_date, datatype: Date}

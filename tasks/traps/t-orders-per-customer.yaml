@@ -8,7 +8,7 @@ truth_sql: |
          coalesce(sum(o.n), 0) / count(*) as orders_per_customer
   from customers c left join (select customer_id, count(*) as n from orders group by 1) o on o.customer_id = c.id
   group by 1
-slayer_query: {"query": {"source_model": "customers", "dimensions": ["tier"], "measures": [{"formula": "count(*)", "name": "customers"}, {"formula": "count(orders.id)", "name": "orders"}, {"formula": "count(orders.id) / count(*)", "name": "orders_per_customer"}]}}
+slayer_query: {"query": {"population": "customers", "metrics": [{"metric": "count(customers.*)", "alias": "customers"}, {"metric": "count(orders.id)", "alias": "orders"}, {"metric": "count(orders.id) / count(customers.*)", "alias": "orders_per_customer"}], "dimensions": ["customers.tier"]}}
 naive_sql: |
   select c.tier, count(distinct c.id) as customers, count(*) as orders,
          count(*) / count(distinct c.id) as orders_per_customer

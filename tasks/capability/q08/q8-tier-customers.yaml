@@ -7,5 +7,5 @@ truth_sql: |
   select c.tier, count(distinct c.id) as customers, sum(o.amount) as revenue
   from customers c left join orders o on o.customer_id = c.id
   group by 1
-slayer_query: {"query": {"source_model": "customers", "dimensions": ["tier"], "measures": [{"formula": "count(*)", "name": "customers"}, {"formula": "sum(orders.amount)", "name": "revenue"}]}}
+slayer_query: {"query": {"population": "customers", "metrics": [{"metric": "count(customers.*)", "alias": "customers"}, {"metric": "sum(orders.amount)", "alias": "revenue"}], "dimensions": ["customers.tier"]}}
 compare: {keys: [tier], values: [customers, revenue]}

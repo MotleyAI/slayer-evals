@@ -11,8 +11,10 @@ from slayer_evals.agents.claude import ClaudeAgent
 from slayer_evals.core import PROFILES, AgentOutcome, Profile, Submission
 from tests.fake_sdk import (
     MODEL,
+    Advance,
     CallLocal,
     FakeClient,
+    FakeClock,
     Hang,
     Raise,
     make_input,
@@ -24,7 +26,7 @@ from tests.fake_sdk import (
 )
 from tests.helpers import mcp_fixture
 
-ANSWER = {"columns": ["region", "city", "region_total"], "rows": [["North", "Oslo", 705.0]], "message": "done"}
+ANSWER = {"columns": ["region", "city", "region_total"], "rows": [["North", "Oslo", 109334.76]], "message": "done"}
 
 
 def agent(script: list[Any], servers: list[str] | None = None) -> tuple[ClaudeAgent, list[FakeClient]]:
@@ -249,3 +251,31 @@ async def test_exactly_the_declared_servers_connected_runs(tmp_path: Path, profi
     out = await a.run(make_input(tmp_path, profile=profile))
     assert out.trace.end_reason == "submitted", out.trace.error
     assert made[0].prompt is not None
+
+
+def timed_agent(script: list[Any], clock: FakeClock, connect_s: float) -> ClaudeAgent:
+    return ClaudeAgent(
+        model=MODEL,
+        client_factory=lambda options: FakeClient(options, script, clock=clock, connect_s=connect_s),
+        clock=clock,
+    )
+
+
+async def test_elapsed_times_run_from_the_prompt(tmp_path: Path):
+    fx = mcp_fixture("query_json")
+    script = [
+        tool_use("t1", "mcp__slayer__query", fx["args"], message_id="m1", usage=turn_usage()),
+        Advance(3.5),
+        tool_result("t1", fx["text"]),
+        tool_use("t2", "mcp__slayer__query", fx["args"], message_id="m2", usage=turn_usage()),
+        Advance(2.0),
+        tool_use("t3", "mcp__bench__submit_answer", ANSWER, message_id="m3", usage=turn_usage()),
+        CallLocal("t3", "submit_answer", ANSWER),
+        result_message(),
+    ]
+    # Connecting and checking the servers take 10 s: the prompt is sent at t=10.
+    out = await timed_agent(script, FakeClock(), connect_s=10.0).run(make_input(tmp_path))
+    assert [c.tool for c in out.trace.calls] == ["query", "query", "submit_answer"]
+    assert [c.elapsed_s for c in out.trace.calls] == [3.5, None, 5.5]
+    assert [c.turn for c in out.trace.calls] == [1, 2, 3]
+    assert len(out.trace.turn_usage) == 3

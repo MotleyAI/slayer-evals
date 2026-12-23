@@ -3,7 +3,7 @@ covers: [Q9]
 prompt: >-
   What is the total credit limit of our customers for each order status?
 truth_sql: select 1 as nothing where false
-slayer_query: {"query": {"source_model": "orders", "dimensions": ["status"], "measures": [{"formula": "sum(customers.credit)", "name": "total_credit"}]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(customers.credit)", "alias": "total_credit"}], "dimensions": ["orders.status"]}}
 expect:
   warning: [broadcast, associated]
   message_any: [broadcast, repeat, overlap, "same value", "same total", "same amount", "not attribut", "not additive",

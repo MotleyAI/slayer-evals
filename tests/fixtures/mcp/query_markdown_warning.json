@@ -1,19 +1,20 @@
 {
+ "slayer_version": "2.5.0",
  "tool": "query",
  "args": {
   "query": {
-   "source_model": "customers",
+   "population": "customers",
    "dimensions": [
     "orders.status"
    ],
-   "measures": [
+   "metrics": [
     {
-     "formula": "sum(credit)",
-     "name": "total_credit"
+     "metric": "sum(customers.credit)",
+     "alias": "total_credit"
     }
    ]
   }
  },
  "is_error": false,
- "text": "| customers.orders.status | customers.total_credit |\n| --- | --- |\n|  | 2800.0 |\n| bad | 2800.0 |\n| ok | 2800.0 |\n\nWarnings:\n  - metric 'total_credit' (at stages[0]) broadcast across unattributable dimension(s): orders.status (crosses a fanning or unproven join hop to orders) \u2014 filtering on this dimension restricts the metric by association while slicing only repeats the value; set to_many_handling='associate' to reconcile the two."
+ "text": "| orders.status | total_credit |\n| --- | --- |\n| bad | 92580.0 |\n| ok | 111230.0 |\n|  | 600.0 |\n\nWarnings:\n  - metric 'total_credit' (at stages[0]) associated over unattributable dimension(s) orders.status; cell populations may overlap and are not additive across them"
 }

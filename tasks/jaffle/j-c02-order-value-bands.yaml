@@ -12,5 +12,5 @@ truth_sql: |
          sum(subtotal) * 1.0 / sum(sum(subtotal)) over () as share_of_sales
   from orders o where o.ordered_at >= '2025-01-01' and o.ordered_at < '2026-01-01'
   group by 1
-slayer_query: {"query": {"source_model": {"source_name": "orders", "columns": [{"name": "band", "sql": "CASE WHEN subtotal < 500 THEN 'under $5' WHEN subtotal < 1000 THEN '$5 to $10' WHEN subtotal < 2000 THEN '$10 to $20' ELSE '$20 or more' END", "type": "string"}]}, "dimensions": ["band"], "measures": [{"formula": "count(*)", "name": "orders"}, {"formula": "net_sales", "name": "net_sales"}, {"formula": "sum(subtotal) / sum(subtotal, partition_by=[])", "name": "share_of_sales"}], "filters": ["ordered_at >= '2025-01-01'", "ordered_at < '2026-01-01'"]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "count(orders.*)", "alias": "orders"}, {"metric": "orders.net_sales", "alias": "net_sales"}, {"metric": "sum(orders.subtotal) / sum(orders.subtotal, partition_by=[])", "alias": "share_of_sales"}], "dimensions": [{"field": "iif(orders.subtotal < 500, 'under $5', iif(orders.subtotal < 1000, '$5 to $10', iif(orders.subtotal < 2000, '$10 to $20', '$20 or more')))", "alias": "band"}], "filters": ["orders.ordered_at >= '2025-01-01'", "orders.ordered_at < '2026-01-01'"]}}
 compare: {keys: [band], values: [orders, net_sales, share_of_sales]}

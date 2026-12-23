@@ -12,5 +12,5 @@ truth_sql: |
          a.orders - b.orders as orders_change
   from m a left join m b on b.size = a.size and b.month = a.month - interval 1 month
   where a.month between date '2025-01-01' and date '2025-03-01'
-slayer_query: {"query": {"source_model": {"source_name": "orders", "columns": [{"name": "size", "sql": "CASE WHEN amount > 100 THEN 'big' ELSE 'small' END", "type": "string"}]}, "dimensions": ["size"], "time_dimensions": [{"dimension": "order_date", "granularity": "month", "date_range": ["2025-01-01", "2025-03-31"]}], "measures": [{"formula": "count(*)", "name": "orders"}, {"formula": "count(*) / count(*, partition_by=order_date)", "name": "share_of_month"}, {"formula": "change(count(*))", "name": "orders_change"}]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "count(orders.*)", "alias": "orders"}, {"metric": "count(orders.*) / count(orders.*, partition_by=orders.order_date)", "alias": "share_of_month"}, {"metric": "change(count(orders.*))", "alias": "orders_change"}], "dimensions": [{"field": "iif(orders.amount > 100, 'big', 'small')", "alias": "size"}], "time_dimensions": [{"field": "orders.order_date", "granularity": "month", "date_range": ["2025-01-01", "2025-03-31"]}]}}
 compare: {keys: [month, size], values: [orders, share_of_month, orders_change]}

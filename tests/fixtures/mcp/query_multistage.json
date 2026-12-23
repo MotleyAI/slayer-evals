@@ -1,31 +1,32 @@
 {
+ "slayer_version": "2.5.0",
  "tool": "query",
  "args": {
   "query": [
    {
     "name": "per_customer",
-    "source_model": "orders",
+    "population": "orders",
     "dimensions": [
-     "customer_id"
+     "orders.customer_id"
     ],
-    "measures": [
+    "metrics": [
      {
-      "formula": "sum(amount)",
-      "name": "rev"
+      "metric": "sum(orders.amount)",
+      "alias": "rev"
      }
     ]
    },
    {
-    "source_model": "per_customer",
-    "measures": [
+    "population": "per_customer",
+    "metrics": [
      {
-      "formula": "avg(rev)",
-      "name": "avg_rev"
+      "metric": "avg(per_customer.rev)",
+      "alias": "avg_rev"
      }
     ]
    }
   ]
  },
  "is_error": false,
- "text": "| per_customer.avg_rev |\n| --- |\n| 272 |\n\nMeasure attributes:\n  per_customer.avg_rev: format=(type=float)"
+ "text": "| avg_rev |\n| --- |\n| 1647 |\n\nMetric attributes:\n  avg_rev: format=(type=float)"
 }

@@ -11,7 +11,7 @@ truth_sql: |
   where c.id in (select cm.customer_id from campaign_members cm join campaigns ca on ca.id = cm.campaign_id
                  where ca.channel = 'email')
   group by 1
-slayer_query: {"query": {"source_model": "orders", "dimensions": ["customers.regions.name"], "measures": [{"formula": "sum(amount)", "name": "revenue"}], "filters": ["customers.campaign_members.campaigns.channel == 'email'"]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}], "dimensions": ["customers.regions.name"], "filters": ["customers.campaign_members.campaigns.channel = 'email'"]}}
 naive_sql: |
   select r.name as region, sum(o.amount) as revenue
   from orders o

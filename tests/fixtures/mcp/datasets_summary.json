@@ -1,0 +1,9 @@
+{
+ "slayer_version": "2.5.0",
+ "tool": "datasets_summary",
+ "args": {
+  "datasource_name": "bench"
+ },
+ "is_error": false,
+ "text": "# Datasource: `bench` \u2014 13 dataset(s)\n\n## Semantic models\n- `bench`\n\n## `campaign_members`\nSemantic model: `bench`\nFields: 3\nMetrics: \nRelationships to: `campaigns`, `customers`\n\n## `campaigns`\nSemantic model: `bench`\nFields: 4\nMetrics: \nRelationships to: `campaign_members`\n\n## `cities`\nSemantic model: `bench`\nFields: 4\nMetrics: \nRelationships to: `customers`, `regions`\n\n## `customers`\nSemantic model: `bench`\nFields: 8\nMetrics: \nRelationships to: `campaign_members`, `cities`, `orders`, `regions`, `returns`, `tags`\n\n## `events`\nSemantic model: `bench`\nFields: 3\nMetrics: \nRelationships to: _(none)_\n\n## `monthly_rev`\nSemantic model: `bench`\nFields: 2\nMetrics: \nRelationships to: _(none)_\n\n## `order_items`\nSemantic model: `bench`\nFields: 5\nMetrics: \nRelationships to: `orders`, `products`\n\n## `orders`\nSemantic model: `bench`\nFields: 5\nMetrics: aov\nRelationships to: `customers`, `order_items`\n\n## `orders_flat`\nSemantic model: `bench`\nFields: 10\nMetrics: \nRelationships to: _(none)_\n\n## `products`\nSemantic model: `bench`\nFields: 5\nMetrics: \nRelationships to: `order_items`, `ratings`\n\n## `regions`\nSemantic model: `bench`\nFields: 2\nMetrics: \nRelationships to: `cities`, `customers`\n\n## `returns`\nSemantic model: `bench`\nFields: 4\nMetrics: \nRelationships to: `customers`\n\n## `time_spine`\nBuilt-in virtual dataset (not stored; every datasource has one): every instant. Group by time_spine.timestamp at a granularity to get every bucket in range, empty ones included. For the datasets wired to it and its rules: inspect(reference='bench.time_spine', entity_type='dataset').\nFields: 1\nMetrics: \nRelationships to: _(none)_"
+}

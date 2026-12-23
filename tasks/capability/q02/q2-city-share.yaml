@@ -9,5 +9,5 @@ truth_sql: |
          sum(amount) / sum(sum(amount)) over (partition by region) as share_of_region,
          sum(amount) / sum(sum(amount)) over () as share_of_total
   from orders_flat group by 1, 2
-slayer_query: {"query": {"source_model": "orders_flat", "dimensions": ["region", "city"], "measures": [{"formula": "sum(amount) / sum(amount, partition_by=region)", "name": "share_of_region"}, {"formula": "sum(amount) / sum(amount, partition_by=[])", "name": "share_of_total"}]}}
+slayer_query: {"query": {"population": "orders_flat", "metrics": [{"metric": "sum(orders_flat.amount) / sum(orders_flat.amount, partition_by=orders_flat.region)", "alias": "share_of_region"}, {"metric": "sum(orders_flat.amount) / sum(orders_flat.amount, partition_by=[])", "alias": "share_of_total"}], "dimensions": ["orders_flat.region", "orders_flat.city"]}}
 compare: {keys: [region, city], values: [share_of_region, share_of_total]}

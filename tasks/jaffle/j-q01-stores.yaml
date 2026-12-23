@@ -5,5 +5,5 @@ prompt: >-
   date.
 truth_sql: |
   select name as store, cast(opened_at as date) as opened_on from stores
-slayer_query: {"query": {"source_model": "stores", "dimensions": ["name", "opened_at"]}}
+slayer_query: {"query": {"population": "stores", "dimensions": ["stores.name", "stores.opened_at"]}}
 compare: {keys: [store], values: [opened_on]}

@@ -1,6 +1,7 @@
 {
+ "slayer_version": "2.5.0",
  "tool": "list_datasources",
  "args": {},
  "is_error": false,
- "text": "- probe (duckdb)"
+ "text": "- bench (duckdb)"
 }

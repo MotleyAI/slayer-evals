@@ -5,21 +5,27 @@ import contextlib
 import datetime as dt
 import hashlib
 import importlib.metadata
+import json
 import os
 import shutil
 import signal
 import sys
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
-import httpx
-from mcp import ClientSession, StdioServerParameters
+import httpx2
+from mcp import Client, ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.types import Tool
+from packaging.version import InvalidVersion, Version
+from pydantic import BaseModel
 
-from slayer_evals.agents import USER_ID_HEADER, slayer_server_env
+from slayer_evals.agents import USER_ID_HEADER, slayer_server_argv, slayer_server_env
+from slayer_evals.agents.claude import BENCH_SERVER, MOTLEY_SERVER, SLAYER_SERVER, AnswerCollector
 from slayer_evals.core import (
     DATASET_SPECS,
     DATASETS,
@@ -29,6 +35,7 @@ from slayer_evals.core import (
     Dataset,
     Profile,
     RunMetadata,
+    ServedSurface,
     Table,
     Task,
     Trace,
@@ -37,7 +44,7 @@ from slayer_evals.core import (
     trial_stem,
 )
 from slayer_evals.dataset import STORE_DIR, BuiltDataset, build_datasets, jaffle_rules, load_datasets
-from slayer_evals.grading import grade
+from slayer_evals.grading import grade, trial_measures
 from slayer_evals.report import write_report
 from slayer_evals.runner.auth import CREDENTIAL_VARS, resolve_auth
 from slayer_evals.runner.config import RunConfig, default_slayer_command, select_tasks
@@ -53,6 +60,8 @@ MOTLEY_INIT_TIMEOUT_S = 60.0
 SEED_ERROR_TAIL = 2000
 WARM_UP = "warm-up"
 MISDIRECTED = 421
+PROBE_ERROR_TAIL = 2000
+MIN_MOTLEY_SLAYER = Version("2.0")
 
 
 def _child_env() -> dict[str, str]:
@@ -66,6 +75,72 @@ class SeedError(RuntimeError):
 
 class MotleyWarmUpError(RuntimeError):
     """The Motley warm-up seed or `initialize` failed, so the run cannot start."""
+
+
+class SlayerProbeError(RuntimeError):
+    """A SLayer server command a selected profile uses would not start, initialize or list its tools."""
+
+
+class ServerProbe(BaseModel):
+    """What an MCP server reported on `initialize` and `tools/list`."""
+
+    version: str
+    tools: list[Tool]
+    instructions: str = ""
+
+
+def tool_list_chars(tools: Sequence[Tool]) -> int:
+    """Characters of a tool list: each tool's name, description and input schema as compact JSON."""
+    return sum(
+        len(
+            json.dumps(
+                {"name": t.name, "description": t.description, "inputSchema": t.input_schema}, separators=(",", ":")
+            )
+        )
+        for t in tools
+    )
+
+
+def served_surface(profile: Profile, server: str, probe: ServerProbe) -> ServedSurface:
+    return ServedSurface(
+        profile=profile,
+        server=server,
+        tools=len(probe.tools),
+        tool_list_chars=tool_list_chars(probe.tools),
+        instructions_chars=len(probe.instructions),
+        tool_names=[t.name for t in probe.tools],
+    )
+
+
+async def _all_tools(session: Any) -> list[Tool]:
+    tools: list[Tool] = []
+    cursor: str | None = None
+    while True:
+        page = await session.list_tools(cursor=cursor) if cursor else await session.list_tools()
+        tools += page.tools
+        cursor = page.next_cursor
+        if not cursor:
+            return tools
+
+
+async def _probe_session(session: ClientSession) -> ServerProbe:
+    init = await session.initialize()
+    return ServerProbe(
+        version=init.server_info.version, tools=await _all_tools(session), instructions=init.instructions or ""
+    )
+
+
+def check_motley_slayer_version(version: str) -> None:
+    """Refuse a Motley backend whose SLayer cannot read the SLayer 2.x stores this harness seeds."""
+    try:
+        parsed = Version(version)
+    except InvalidVersion as exc:
+        raise ValueError(f"--motley-slayer-version {version!r} is an invalid version number") from exc
+    if parsed < MIN_MOTLEY_SLAYER:
+        # The Motley backend moves to SLayer 2.x in DEV-2762.
+        raise ValueError(
+            f"the Motley backend must run SLayer 2.x (got {version}): the stores it seeds are SLayer 2.x documents"
+        )
 
 
 def motley_user_id(run_dir: Path, label: str) -> str:
@@ -128,22 +203,24 @@ def _leaves(exc: BaseException) -> list[BaseException]:
     return [exc]
 
 
-def _init_failure(url: str, exc: BaseException) -> str:
+def _init_failure(url: str, exc: BaseException, statuses: Sequence[int] = ()) -> str:
     causes = []
     for e in _leaves(exc):
         if isinstance(e, TimeoutError):
             causes.append(f"no answer within {MOTLEY_INIT_TIMEOUT_S:g} s")
         else:
             causes.append(f"{type(e).__name__}: {e}")
-        if isinstance(e, httpx.HTTPStatusError) and e.response.status_code == MISDIRECTED:
-            causes.append("the --motley-url host must match the backend's public_base_url")
+    # mcp reports an HTTP failure without its status, so the statuses come from the HTTP client.
+    if MISDIRECTED in statuses:
+        causes.append(f"HTTP {MISDIRECTED}: the --motley-url host must match the backend's public_base_url")
     return f"cannot initialize the Motley MCP server at {url}: {'; '.join(causes)}"
 
 
 async def warm_up_motley(
     cfg: RunConfig, datasets: Mapping[Dataset, BuiltDataset], run_dir: Path, env: Mapping[str, str]
-) -> str:
-    """Seed one warm-up org per dataset, then `initialize` as the first one's user; returns `<name> <version>`."""
+) -> tuple[str, ServerProbe]:
+    """Seed one warm-up org per dataset, then `initialize` and list the tools as the first one's user; returns
+    `<name> <version>` and what the server reported."""
     assert cfg.motley_seed_command is not None
     user_ids = []
     for dataset, built in datasets.items():
@@ -156,18 +233,29 @@ async def warm_up_motley(
             raise MotleyWarmUpError(f"warm-up ({dataset}) {exc}") from exc
         user_ids.append(user_id)
     user_id = user_ids[0]
+    statuses: list[int] = []
+
+    async def record_status(response: httpx2.Response) -> None:  # NOSONAR(S7503) - httpx2's async client awaits hooks
+        statuses.append(response.status_code)
+
     try:
         async with asyncio.timeout(MOTLEY_INIT_TIMEOUT_S):
-            http = httpx.AsyncClient(headers={USER_ID_HEADER: user_id}, timeout=MOTLEY_INIT_TIMEOUT_S)
+            http = httpx2.AsyncClient(
+                headers={USER_ID_HEADER: user_id},
+                timeout=MOTLEY_INIT_TIMEOUT_S,
+                event_hooks={"response": [record_status]},
+            )
             async with (
                 http,
-                streamable_http_client(cfg.motley_url, http_client=http) as (read, write, _),
+                streamable_http_client(cfg.motley_url, http_client=http) as (read, write),
                 ClientSession(read, write) as session,
             ):
                 init = await session.initialize()
+                tools = await _all_tools(session)
     except Exception as exc:
-        raise MotleyWarmUpError(_init_failure(cfg.motley_url, exc)) from exc
-    return f"{init.serverInfo.name} {init.serverInfo.version}"
+        raise MotleyWarmUpError(_init_failure(cfg.motley_url, exc, statuses)) from exc
+    probe = ServerProbe(version=init.server_info.version, tools=tools, instructions=init.instructions or "")
+    return f"{init.server_info.name} {init.server_info.version}", probe
 
 
 class Combo:
@@ -230,8 +318,10 @@ class Runner:
             motley_url=self.cfg.motley_url if user_id else None,
             motley_user_id=user_id,
             business_rules=jaffle_rules() if dataset == "jaffle" and raw_sql else None,
+            now=combo.task.now,
+            tool_search=self.cfg.tool_search,
         )
-        inp = AgentInput(prompt=combo.task.prompt, profile=combo.profile, env=env)
+        inp = AgentInput(prompt=combo.task.agent_prompt, profile=combo.profile, env=env)
         spec = TrialSpec(agent=self.cfg.agent, model=combo.model, input=inp)
         with tempfile.TemporaryDirectory(prefix="slayer-evals-outcome-") as io_dir:
             outcome_path = Path(io_dir) / "outcome.json"
@@ -304,7 +394,8 @@ class Runner:
         else:
             outcome, elapsed = await self._run_isolated(combo, stem)
         task = combo.task
-        verdict = grade(task, self.truths[task.id], outcome.submission, outcome.trace)
+        truth = self.truths[task.id]
+        verdict = grade(task, truth, outcome.submission, outcome.trace)
         (self.run_dir / "traces" / f"{stem}.json").write_text(outcome.trace.model_dump_json(indent=1) + "\n")
         result = TrialResult(
             task_id=task.id,
@@ -320,6 +411,7 @@ class Runner:
             cost_usd=outcome.trace.cost_usd,
             duration_s=outcome.trace.duration_s if outcome.trace.duration_s is not None else elapsed,
             xfail=task.xfail.issue if task.xfail and task.xfail.applies_to(combo.profile) else None,
+            measures=trial_measures(task, truth, outcome.trace, verdict),
         )
         with self.results_path.open("a") as f:
             f.write(result.model_dump_json() + "\n")
@@ -339,21 +431,74 @@ class Runner:
         await asyncio.gather(*jobs)
 
 
-async def slayer_version(command: list[str], built: BuiltDataset) -> str:
-    """The version a SLayer MCP server reports, from a throwaway copy of the store."""
-    with tempfile.TemporaryDirectory(prefix="slayer-evals-version-") as tmp:
+async def probe_slayer(command: list[str], built: BuiltDataset, profiles: Sequence[Profile]) -> ServerProbe:
+    """Start the SLayer server `profiles` share on a throwaway store copy, with no pinned clock; `initialize` it and
+    list its tools. Fails naming `profiles` and the end of the server's error output."""
+    with tempfile.TemporaryDirectory(prefix="slayer-evals-probe-") as tmp:
         shutil.copy2(built.db_path, Path(tmp) / built.db_path.name)
         shutil.copytree(built.store_dir, Path(tmp) / STORE_DIR)
-        params = StdioServerParameters(
-            command=command[0],
-            args=[*command[1:], "mcp", "--storage", str(Path(tmp) / STORE_DIR)],
-            env=slayer_server_env(os.environ),
-            cwd=tmp,
-        )
-        async with asyncio.timeout(VERSION_PROBE_TIMEOUT_S):
-            async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
-                init = await session.initialize()
-                return init.serverInfo.version
+        argv = slayer_server_argv(command, Path(tmp) / STORE_DIR, profiles[0])
+        params = StdioServerParameters(command=argv[0], args=argv[1:], env=slayer_server_env(os.environ), cwd=tmp)
+        errlog_path = Path(tmp) / "stderr.log"
+        try:
+            with errlog_path.open("w") as errlog:
+                async with (
+                    asyncio.timeout(VERSION_PROBE_TIMEOUT_S),
+                    stdio_client(params, errlog=errlog) as (read, write),
+                    ClientSession(read, write) as s,
+                ):
+                    return await _probe_session(s)
+        except Exception as exc:
+            causes = "; ".join(f"{type(e).__name__}: {e}" for e in _leaves(exc))
+            tail = errlog_path.read_text(errors="replace")[-PROBE_ERROR_TAIL:].strip()
+            raise SlayerProbeError(
+                f"the SLayer server for {', '.join(profiles)} failed to start ({' '.join(argv[-3:])}…): "
+                f"{causes}; its error output: {tail or '(none)'}"
+            ) from exc
+
+
+def _server_groups(profiles: Sequence[Profile]) -> list[list[Profile]]:
+    """The selected SLayer profiles grouped by their server's extra arguments (one group for none selected)."""
+    groups: dict[tuple[str, ...], list[Profile]] = {}
+    for p in profiles:
+        if PROFILE_SPECS[p].surface == "slayer":
+            groups.setdefault(tuple(PROFILE_SPECS[p].server_args), []).append(p)
+    return list(groups.values()) or [["slayer"]]
+
+
+async def bench_probe(profile: Profile) -> ServerProbe:
+    """The `bench` tools a session in `profile` registers."""
+    with tempfile.TemporaryDirectory(prefix="slayer-evals-bench-") as tmp:
+        server = AnswerCollector().bench_server(profile, Path(tmp) / "sandbox", Path(tmp) / "none.duckdb")
+        async with Client(server["instance"]) as client:
+            tools = await _all_tools(client)
+            return ServerProbe(version="", tools=tools, instructions=client.instructions or "")
+
+
+async def probe_slayers(
+    command: list[str], built: BuiltDataset, profiles: Sequence[Profile]
+) -> dict[Profile, ServerProbe]:
+    """One probe per distinct SLayer server command the selected profiles use, keyed by each profile it serves."""
+    out: dict[Profile, ServerProbe] = {}
+    for group in _server_groups(profiles):
+        probe = await probe_slayer(command, built, group)
+        out |= dict.fromkeys(group, probe)
+    return out
+
+
+async def served_surfaces(
+    profiles: Sequence[Profile], slayer: Mapping[Profile, ServerProbe], motley: ServerProbe | None
+) -> list[ServedSurface]:
+    """Each selected profile's MCP servers' surfaces."""
+    surfaces: list[ServedSurface] = []
+    for p in profiles:
+        surface = PROFILE_SPECS[p].surface
+        if surface == "slayer":
+            surfaces.append(served_surface(p, SLAYER_SERVER, slayer[p]))
+        elif surface == "motley" and motley is not None:
+            surfaces.append(served_surface(p, MOTLEY_SERVER, motley))
+        surfaces.append(served_surface(p, BENCH_SERVER, await bench_probe(p)))
+    return surfaces
 
 
 def _run_dir(out_dir: Path, started: dt.datetime) -> Path:
@@ -368,13 +513,21 @@ def _run_dir(out_dir: Path, started: dt.datetime) -> Path:
     raise RuntimeError(f"cannot create a run directory under {out_dir}")
 
 
+def _check_motley_options(cfg: RunConfig) -> bool:
+    """Whether a Motley profile is selected; refuses the run when its options are missing or its backend too old."""
+    if not any(PROFILE_SPECS[p].surface == "motley" for p in cfg.profiles):
+        return False
+    if not cfg.motley_seed_command:
+        raise ValueError("the Motley profiles need a seed command (--motley-seed-cmd)")
+    if not cfg.motley_slayer_version:
+        raise ValueError("the Motley profiles need the backend's SLayer version (--motley-slayer-version)")
+    check_motley_slayer_version(cfg.motley_slayer_version)
+    return True
+
+
 def run_benchmark(cfg: RunConfig, environ: Mapping[str, str] | None = None) -> Path:
     """Run the selected tasks; returns the run directory holding results, traces, transcripts and the report."""
-    motley = any(PROFILE_SPECS[p].surface == "motley" for p in cfg.profiles)
-    if motley and not cfg.motley_seed_command:
-        raise ValueError("the Motley profiles need a seed command (--motley-seed-cmd)")
-    if motley and not cfg.motley_slayer_version:
-        raise ValueError("the Motley profiles need the backend's SLayer version (--motley-slayer-version)")
+    motley = _check_motley_options(cfg)
     credentials = resolve_auth(cfg.auth_mode, cfg.env_file, os.environ if environ is None else environ)
     assert cfg.auth_mode is not None
     tasks = select_tasks(load_tasks(cfg.tasks_dir), cfg)
@@ -392,17 +545,20 @@ def run_benchmark(cfg: RunConfig, environ: Mapping[str, str] | None = None) -> P
         for dataset, built in datasets.items():
             truths |= compute_truths([t for t in tasks if t.dataset == dataset], built.db_path)
         started = dt.datetime.now(dt.UTC).replace(microsecond=0)
-        version = asyncio.run(slayer_version(command, next(iter(datasets.values()))))
+        # Every SLayer command is probed before anything is written, so an unsupported one stops the run cleanly.
+        slayer_probes = asyncio.run(probe_slayers(command, next(iter(datasets.values())), cfg.profiles))
+        version = next(iter(slayer_probes.values())).version
         run_dir = _run_dir(cfg.out_dir, started)
         for sub in ("traces", "transcripts"):
             (run_dir / sub).mkdir()
-        server_info = None
+        server_info, motley_probe = None, None
         if motley:
             try:
-                server_info = asyncio.run(warm_up_motley(cfg, datasets, run_dir, _child_env()))
+                server_info, motley_probe = asyncio.run(warm_up_motley(cfg, datasets, run_dir, _child_env()))
             except BaseException:
                 shutil.rmtree(run_dir, ignore_errors=True)
                 raise
+        surfaces = asyncio.run(served_surfaces(cfg.profiles, slayer_probes, motley_probe))
         metadata = RunMetadata(
             slayer_version=version,
             sdk_version=importlib.metadata.version("claude-agent-sdk"),
@@ -416,6 +572,8 @@ def run_benchmark(cfg: RunConfig, environ: Mapping[str, str] | None = None) -> P
             started_at=started,
             motley_url=cfg.motley_url if motley else None,
             motley_server_info=server_info,
+            tool_search=cfg.tool_search,
+            surfaces=surfaces,
         )
         (run_dir / "metadata.json").write_text(metadata.model_dump_json(indent=1) + "\n")
         runner = Runner(cfg, datasets, truths, credentials, command, run_dir, version)

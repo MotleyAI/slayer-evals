@@ -9,5 +9,5 @@ truth_sql: |
                                                       x -> x is not null))), []::varchar[]) as tag_set
   from regions r left join customers c on c.region_id = r.id
   group by 1
-slayer_query: {"query": {"source_model": "regions", "dimensions": ["name"], "measures": [{"formula": "collect(customers.tags.value)", "name": "tag_set"}]}}
+slayer_query: {"query": {"population": "regions", "metrics": [{"metric": "collect(customers.tags.value)", "alias": "tag_set"}], "dimensions": ["regions.name"]}}
 compare: {keys: [region], values: [tag_set]}

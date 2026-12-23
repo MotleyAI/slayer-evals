@@ -21,7 +21,7 @@ from tests.fake_agents import STATE_ENV
 from tests.helpers import REPO, write_task
 
 FAKE = "tests.fake_agents:ScriptedAgent"
-SLAYER_QUERY = {"query": {"source_model": "orders", "measures": [{"formula": "sum(amount)", "name": "v"}]}}
+SLAYER_QUERY = {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "v"}]}}
 
 
 def test_build(tmp_path: Path, built_jaffle: BuiltDataset, monkeypatch: pytest.MonkeyPatch):
@@ -100,6 +100,34 @@ def test_run_suites_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     assert main(["run", "--api-key-auth", "--suites", "jaffle,trap"]) == 0
     assert main(["run", "--api-key-auth"]) == 0
     assert [c.suites for c in seen] == [["jaffle", "trap"], []]
+
+
+def test_run_tool_search_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seen: list[RunConfig] = []
+
+    def fake_run(cfg: RunConfig, environ: Any = None) -> Path:
+        seen.append(cfg)
+        return tmp_path
+
+    monkeypatch.setattr(cli_module, "run_benchmark", fake_run)
+    assert main(["run", "--api-key-auth", "--tool-search", "off"]) == 0
+    assert main(["run", "--api-key-auth", "--tool-search", "on"]) == 0
+    assert main(["run", "--api-key-auth"]) == 0
+    assert [c.tool_search for c in seen] == [False, True, True]
+
+
+def test_run_tool_search_rejects_other_values(capsys: pytest.CaptureFixture[str]):
+    with pytest.raises(SystemExit):
+        main(["run", "--api-key-auth", "--tool-search", "maybe"])
+    assert "--tool-search" in capsys.readouterr().err
+
+
+def test_run_help_lists_the_flavoured_profiles_and_tool_search(capsys: pytest.CaptureFixture[str]):
+    with pytest.raises(SystemExit):
+        main(["run", "--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+    for text in ("--tool-search", "slayer-sql", "slayer-sql+python", "slayer-json", "slayer-json+python"):
+        assert text in help_text, text
 
 
 def test_run_help_lists_the_suites(capsys: pytest.CaptureFixture[str]):

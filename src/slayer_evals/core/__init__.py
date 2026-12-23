@@ -7,7 +7,10 @@ from slayer_evals.core.results import (
     AuthMode,
     RunMetadata,
     RunMode,
+    ServedSurface,
+    StruggleSignal,
     TraceFlags,
+    TrialMeasures,
     TrialResult,
     Verdict,
 )
@@ -36,6 +39,7 @@ from slayer_evals.core.trace import (
     ToolCall,
     Trace,
     TrialEnv,
+    TurnUsage,
     Usage,
 )
 
@@ -67,6 +71,8 @@ __all__ = [
     "RunMetadata",
     "RunMode",
     "SafeName",
+    "ServedSurface",
+    "StruggleSignal",
     "Submission",
     "Suite",
     "Surface",
@@ -76,7 +82,9 @@ __all__ = [
     "Trace",
     "TraceFlags",
     "TrialEnv",
+    "TrialMeasures",
     "TrialResult",
+    "TurnUsage",
     "Usage",
     "Verdict",
     "XFail",

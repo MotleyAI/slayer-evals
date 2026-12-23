@@ -7,7 +7,7 @@ truth_sql: |
   from customers c left join regions r on r.id = c.region_id
   where c.tags is not null and not list_contains(list_filter(c.tags, x -> x is not null), 'vip')
   group by 1
-slayer_query: {"query": {"source_model": "customers", "dimensions": ["regions.name"], "measures": [{"formula": "count(*)", "name": "customers"}], "filters": ["not contains(tags, 'vip')"]}}
+slayer_query: {"query": {"population": "customers", "metrics": [{"metric": "count(customers.*)", "alias": "customers"}], "dimensions": ["regions.name"], "filters": ["not contains(customers.tags, 'vip')"]}}
 naive_sql: |
   select r.name as region, count(*) as customers
   from customers c left join regions r on r.id = c.region_id

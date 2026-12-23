@@ -8,5 +8,5 @@ truth_sql: |
   select month, aov, aov_change
   from (select month, aov, aov - lag(aov) over (order by month) as aov_change from m)
   where month >= date '2025-01-01'
-slayer_query: {"query": {"source_model": "orders", "time_dimensions": [{"dimension": "order_date", "granularity": "month", "date_range": "2025"}], "measures": [{"formula": "aov"}, {"formula": "change(aov)", "name": "aov_change"}]}}
+slayer_query: {"query": {"population": "orders", "metrics": ["orders.aov", {"metric": "change(orders.aov)", "alias": "aov_change"}], "time_dimensions": [{"field": "orders.order_date", "granularity": "month", "date_range": ["2025"]}]}}
 compare: {keys: [month], values: [aov, aov_change]}

@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import sys
 import uuid
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.types import CallToolResult, TextContent
+from slayer.core.deprecation import DeprecatedInputFutureWarning
 from slayer.storage.yaml_storage import YAMLStorage
 
 import slayer_evals.dataset.store as store_module
@@ -202,6 +204,16 @@ QUERY_SETTINGS = (
     "source_model",
     "source_queries",
 )
+LEGACY_MEMORY = """---
+description: A memory whose saved query uses pre-2.0 spellings
+entities:
+- demo_database.orders
+query:
+  source_model: orders
+  measures: [{formula: "count(*)", name: n}]
+---
+Orders are counted once each.
+"""
 AGGREGATION_SUFFIX = re.compile(r"\w:(sum|min|max|avg|count|count_distinct|dollars|weighted_avg)\b")
 
 
@@ -316,16 +328,18 @@ async def test_jaffle_datasource_and_models(built_jaffle: BuiltDataset):
     assert ds is not None
     assert ds.type == "duckdb"
     assert ds.database == DATASET_SPECS["jaffle"].db_file
-    assert set(await storage.list_models(data_source="demo_database")) == MODELS
-    for name, (measures, joins) in MODEL_SHAPES.items():
-        model = await storage.get_model(name, data_source="demo_database")
-        assert model is not None, name
-        assert {m.name for m in model.measures} == measures, name
-        assert {j.target_model for j in model.joins} == joins, name
+    assert set(await storage.list_datasets(data_source="demo_database")) == MODELS
+    for name, (metrics, targets) in MODEL_SHAPES.items():
+        dataset = await storage.get_dataset(name, data_source="demo_database")
+        assert dataset is not None, name
+        assert {m.name for m in dataset.metrics} == metrics, name
+        assert {r.to for r in dataset.relationships} == targets, name
 
 
 def test_jaffle_models_carry_no_sampled_values(built_jaffle: BuiltDataset):
-    for path in (built_jaffle.store_dir / "models").rglob("*.yaml"):
+    paths = list(built_jaffle.store_dir.rglob("*.yaml"))
+    assert paths
+    for path in paths:
         text = path.read_text()
         for key in ("sampled_values", "distinct_count", "sampled:"):
             assert key not in text, (path.name, key)
@@ -342,9 +356,10 @@ async def test_memories_carry_their_links(built_jaffle: BuiltDataset):
         assert (memory.query is not None) == (memory_id in WITH_QUERY), memory_id
 
 
-async def test_jaffle_help_memories_seeded(built_jaffle: BuiltDataset):
+async def test_jaffle_store_has_no_help_memories(built_jaffle: BuiltDataset):
     storage = YAMLStorage(base_dir=str(built_jaffle.store_dir))
-    assert await storage.get_memory_row("help.intro") is not None
+    assert await storage.get_memory_row("help.intro") is None
+    assert {m.id for m in await storage.list_memories()} == set(MEMORIES)
 
 
 def test_jaffle_store_has_no_search_index(built_jaffle: BuiltDataset):
@@ -374,24 +389,27 @@ async def test_jaffle_store_loads_answers_and_searches(built_jaffle: BuiltDatase
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
         assert "demo_database" in text_of(await session.call_tool("list_datasources", {}))
-        summary = await session.call_tool("models_summary", {"datasource_name": "demo_database"})
-        assert not summary.isError, text_of(summary)
+        summary = await session.call_tool("datasets_summary", {"datasource_name": "demo_database"})
+        assert not summary.is_error, text_of(summary)
         for model in MODELS:
             assert f"`{model}`" in text_of(summary), model
         res = await session.call_tool(
             "query",
             {
-                "query": {"source_model": "orders", "measures": [{"formula": "count(*)", "name": "n"}]},
+                "query": {"population": "orders", "metrics": [{"metric": "count(orders.*)", "alias": "n"}]},
                 "format": "json",
             },
         )
-        assert not res.isError, text_of(res)
+        assert not res.is_error, text_of(res)
         payload = json.loads(text_of(res))
         data = payload["data"] if isinstance(payload, dict) else payload
         assert next(iter(data[0].values())) > 1_000_000
         found = await session.call_tool("search", {"question": "revenue pre-tax"})
-        assert not found.isError, text_of(found)
+        assert not found.is_error, text_of(found)
         assert "jaffle-revenue-definition" in text_of(found)
+        help_intro = await session.call_tool("inspect", {"entity_type": "help", "reference": ["help:intro"]})
+        assert not help_intro.is_error, text_of(help_intro)
+        assert "help:intro" in text_of(help_intro)
 
 
 # Business rules text
@@ -454,6 +472,35 @@ def test_build_layout(tmp_path: Path, built_jaffle: BuiltDataset, monkeypatch: p
         assert built[dataset].db_path.is_file()
         assert (tmp_path / dataset / STORE_DIR).is_dir()
     assert load_datasets(tmp_path, DATASETS) == built
+
+
+def test_jaffle_build_raises_no_deprecation_warning(
+    tmp_path: Path, built_jaffle: BuiltDataset, monkeypatch: pytest.MonkeyPatch
+):
+    def reuse_jaffle(path: Path, seed: int | None = None) -> Path:
+        shutil.copy2(built_jaffle.db_path, path)
+        return path
+
+    monkeypatch.setattr(store_module, "build_jaffle_database", reuse_jaffle)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecatedInputFutureWarning)
+        build_datasets(tmp_path, ["jaffle"])
+
+
+def test_deprecated_memory_query_fails_the_jaffle_build(
+    tmp_path: Path, built_jaffle: BuiltDataset, monkeypatch: pytest.MonkeyPatch
+):
+    def reuse_jaffle(path: Path, seed: int | None = None) -> Path:
+        shutil.copy2(built_jaffle.db_path, path)
+        return path
+
+    jaffle_dir = tmp_path / "jaffle_store"
+    shutil.copytree(store_module.JAFFLE_DIR, jaffle_dir)
+    (jaffle_dir / "memories" / "jaffle-legacy-query.md").write_text(LEGACY_MEMORY)
+    monkeypatch.setattr(store_module, "JAFFLE_DIR", jaffle_dir)
+    monkeypatch.setattr(store_module, "build_jaffle_database", reuse_jaffle)
+    with pytest.raises(Exception, match="jaffle-legacy-query"):
+        build_datasets(tmp_path / "out", ["jaffle"])
 
 
 def test_build_only_the_named_datasets(tmp_path: Path):

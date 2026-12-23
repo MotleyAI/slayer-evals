@@ -7,5 +7,5 @@ truth_sql: |
   with a as (select date_trunc('month', order_date)::date as month, sum(amount) / count(*) as aov
              from orders where order_date >= date '2025-01-01' group by 1)
   select month, sum(aov) over (order by month) as running_aov from a
-slayer_query: {"query": {"source_model": "orders", "time_dimensions": [{"dimension": "order_date", "granularity": "month", "date_range": "2025"}], "measures": [{"formula": "cumsum(aov)", "name": "running_aov"}]}}
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "cumsum(orders.aov)", "alias": "running_aov"}], "time_dimensions": [{"field": "orders.order_date", "granularity": "month", "date_range": ["2025"]}]}}
 compare: {keys: [month], values: [running_aov]}

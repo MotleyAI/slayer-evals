@@ -8,7 +8,7 @@ truth_sql: |
   select region, sum(amount) / count(*) as aov, (select sum(amount) / count(*) from orders) as overall_aov
   from orders_flat
   group by 1
-slayer_query: {"query": {"source_model": "orders_flat", "dimensions": ["region"], "measures": [{"formula": "sum(amount) / count(*)", "name": "aov"}, {"formula": "sum(amount, partition_by=[]) / count(*, partition_by=[])", "name": "overall_aov"}]}}
+slayer_query: {"query": {"population": "orders_flat", "metrics": [{"metric": "sum(orders_flat.amount) / count(orders_flat.*)", "alias": "aov"}, {"metric": "sum(orders_flat.amount, partition_by=[]) / count(orders_flat.*, partition_by=[])", "alias": "overall_aov"}], "dimensions": ["orders_flat.region"]}}
 naive_sql: |
   select region, sum(amount) / count(*) as aov, avg(sum(amount) / count(*)) over () as overall_aov
   from orders_flat

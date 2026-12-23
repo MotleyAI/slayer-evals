@@ -121,3 +121,167 @@ def test_flags_do_not_affect_passing():
     assert v.flags == TraceFlags(
         used_python=True, raw_sql=True, edited_models=True, query_errors=True, several_queries=True
     )
+
+
+# SLayer 2.x spellings.
+
+QUERY_2X = {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "v"}]}
+
+
+def answer_2x() -> ToolCall:
+    return query_call(QUERY_2X, ["v"], [[42.0]])
+
+
+def test_flags_from_a_2x_trace():
+    failed = error_call("query", {"query": QUERY_2X}, "Error executing tool query: UnknownReferenceError: x")
+    create = plain_call(
+        "create_dataset", {"name": "agg", "source": "SELECT customer_id, sum(amount) FROM orders GROUP BY 1"}
+    )
+    trace = trace_of(failed, create, answer_2x(), python_call())
+    v = grade(make_task(id="t", compare={"values": ["v"]}), TRUTH, submission_of(TRUTH), trace)
+    assert v.flags == TraceFlags(
+        used_python=True, raw_sql=True, edited_models=True, query_errors=True, several_queries=True
+    )
+    assert v.passed
+
+
+def test_table_source_is_not_raw_sql():
+    flags = trace_flags([plain_call("create_dataset", {"name": "o2", "source": "orders"})])
+    assert flags.edited_models
+    assert not flags.raw_sql
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        plain_call(
+            "create_dataset", {"name": "agg", "source": "select customer_id, sum(amount) from orders group by 1"}
+        ),
+        plain_call(
+            "create_dataset", {"name": "o2", "source": "orders", "fields": [{"name": "n", "expression": "amount * 2"}]}
+        ),
+        plain_call("edit_dataset", {"dataset_name": "orders", "fields": [{"name": "a", "filter": "status = 'ok'"}]}),
+        plain_call(
+            "edit_dataset", {"dataset_name": "orders", "aggregations": [{"name": "s", "expression": "SUM({value})"}]}
+        ),
+        plain_call("edit_dataset", {"dataset_name": "orders", "add_filters": ["amount > 0"]}),
+        query_call(
+            {
+                "population": {
+                    "name": "o",
+                    "source": "orders",
+                    "fields": [{"name": "x", "expression": "amount * 1.1"}],
+                },
+                "metrics": [{"metric": "sum(o.x)", "alias": "v"}],
+            },
+            ["v"],
+            [[42.0]],
+        ),
+        query_call(
+            {
+                "population": {"name": "o", "source": "select * from orders where amount > 0"},
+                "metrics": [{"metric": "count(o.*)", "alias": "v"}],
+            },
+            ["v"],
+            [[42.0]],
+        ),
+        query_call(
+            {
+                "population": "orders",
+                "extensions": [{"dataset": "orders", "fields": [{"name": "x", "expression": "amount * 2"}]}],
+                "metrics": [{"metric": "sum(orders.x)", "alias": "v"}],
+            },
+            ["v"],
+            [[42.0]],
+        ),
+        query_call(
+            [
+                {
+                    "name": "s1",
+                    "population": {"name": "o", "source": "orders", "fields": [{"name": "x", "expression": "1"}]},
+                    "metrics": [{"metric": "sum(o.x)", "alias": "v"}],
+                },
+                {"population": "s1", "metrics": [{"metric": "sum(s1.v)", "alias": "v"}]},
+            ],
+            ["v"],
+            [[42.0]],
+        ),
+        plain_call(
+            "create_dataset",
+            {
+                "name": "qb",
+                "query": {
+                    "population": {"name": "o", "source": "orders", "fields": [{"name": "x", "expression": "1"}]}
+                },
+            },
+        ),
+    ],
+    ids=[
+        "select-source",
+        "field-expression",
+        "field-filter",
+        "aggregation-expression",
+        "add-filters",
+        "inline-population-field",
+        "inline-population-select",
+        "extension-field",
+        "stage-inline-population",
+        "query-backed-inline-population",
+    ],
+)
+def test_raw_sql_2x(call: ToolCall):
+    assert trace_flags([call]).raw_sql
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        inline({"name": "x", "sql": "amount * 1.1", "type": "number"}),
+        plain_call("edit_model", {"model_name": "orders", "aggregations": [{"name": "s", "formula": "SUM({value})"}]}),
+        plain_call("edit_model", {"model_name": "orders", "filters": ["amount > 0"]}),
+        plain_call("create_model", {"name": "agg", "sql": "select 1"}),
+    ],
+    ids=["inline-source-model-column-sql", "aggregation-formula", "model-filters", "model-sql"],
+)
+def test_pre_2x_spellings_still_raw_sql(call: ToolCall):
+    assert trace_flags([call]).raw_sql
+
+
+def test_query_backed_dataset_is_not_raw_sql():
+    flags = trace_flags([plain_call("create_dataset", {"name": "per_cust", "query": QUERY_2X})])
+    assert not flags.raw_sql
+    assert flags.edited_models
+
+
+@pytest.mark.parametrize("tool", ["create_dataset", "edit_dataset", "create_model", "edit_model"])
+def test_dataset_edits(tool: str):
+    assert trace_flags([plain_call(tool, {"name": "x"})]).edited_models
+
+
+def slayer_sql_call(sql: str = "SELECT status, count(*) AS n FROM orders GROUP BY status") -> ToolCall:
+    """A successful SLayer `query` call given a SLayer SQL statement instead of a query object."""
+    call = query_call(None, ["status", "n"], [["ok", 1]])
+    return call.model_copy(update={"args": {"sql": sql, "format": "json"}})
+
+
+def test_slayer_sql_is_not_raw_sql():
+    flags = trace_flags([slayer_sql_call(), slayer_sql_call()], profile="slayer-sql")
+    assert flags.slayer_sql
+    assert not flags.raw_sql
+    assert flags.several_queries
+
+
+@pytest.mark.parametrize("sql", ["", "   ", None])
+def test_empty_sql_argument_is_not_slayer_sql(sql: str | None):
+    assert not trace_flags([query_call(QUERY_2X, ["v"], [[42.0]], sql=sql)]).slayer_sql
+
+
+def test_raw_sql_trace_has_no_slayer_sql():
+    failed = error_call("sql", {"sql": "select nope from orders"}, 'Binder Error: Referenced column "nope" not found')
+    flags = trace_flags([failed, sql_answer()], profile="sql+python")
+    assert (flags.raw_sql, flags.query_errors, flags.several_queries) == (True, True, True)
+    assert (flags.edited_models, flags.slayer_sql) == (False, False)
+
+
+def test_verdict_without_slayer_sql_reads_false():
+    assert TraceFlags.model_validate({"raw_sql": True}).slayer_sql is False

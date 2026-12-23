@@ -3,12 +3,13 @@ and Python."""
 
 import asyncio
 import contextlib
+import datetime as dt
 import json
 import os
 import shutil
 import tempfile
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -55,6 +56,8 @@ TELEMETRY_ENV = {
 CACHE_ENV = {"FORCE_PROMPT_CACHING_5M": "1", "ENABLE_PROMPT_CACHING_1H": "", "DISABLE_PROMPT_CACHING": ""}
 ENV_BIN = shutil.which("env") or "/usr/bin/env"
 SLAYER_ENV_ALLOW = ("PATH", "HOME", "USER", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR")
+SLAYER_NOW_VAR = "SLAYER_NOW"
+TOOL_SEARCH_VAR = "ENABLE_TOOL_SEARCH"
 CLAUDE_JSON = {"hasCompletedOnboarding": True, "hasTrustDialogAccepted": True, "mcpServers": {}}
 SUBMIT_SCHEMA = {
     "type": "object",
@@ -126,9 +129,17 @@ def check_servers(profile: Profile, status: Any) -> None:
         raise ServerCheckError(f"MCP server(s) not connected: {', '.join(down)}")
 
 
-def slayer_server_env(environ: Mapping[str, str]) -> dict[str, str]:
-    """The SLayer server's environment: an allow-list, so no credentials reach it."""
-    return {k: environ[k] for k in SLAYER_ENV_ALLOW if k in environ}
+def slayer_server_env(environ: Mapping[str, str], now: dt.date | None = None) -> dict[str, str]:
+    """The SLayer server's environment: an allow-list (no credentials, no host clock), plus the trial's pinned clock."""
+    env = {k: environ[k] for k in SLAYER_ENV_ALLOW if k in environ}
+    if now is not None:
+        env[SLAYER_NOW_VAR] = now.isoformat()
+    return env
+
+
+def slayer_server_argv(command: Sequence[str], store_dir: Path, profile: Profile) -> list[str]:
+    """The SLayer MCP server's command line for `profile` on `store_dir`."""
+    return [*command, "mcp", "--storage", str(store_dir), *PROFILE_SPECS[profile].server_args]
 
 
 def _text(text: str, is_error: bool = False) -> dict[str, Any]:
@@ -203,9 +214,15 @@ def _end_reason(result: ResultMessage | None, submitted: bool) -> tuple[EndReaso
 class ClaudeAgent:
     """Runs one trial in a fresh, empty Claude config dir with only the profile's MCP servers."""
 
-    def __init__(self, model: str, client_factory: Callable[[ClaudeAgentOptions], Any] | None = None):
+    def __init__(
+        self,
+        model: str,
+        client_factory: Callable[[ClaudeAgentOptions], Any] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ):
         self.model = model
         self.client_factory = client_factory or (lambda options: ClaudeSDKClient(options=options))
+        self.clock = clock
 
     def _server(self, name: str, inp: AgentInput, collector: AnswerCollector) -> Any:
         if name == BENCH_SERVER:
@@ -214,13 +231,13 @@ class ClaudeAgent:
             if not inp.env.motley_url or not inp.env.motley_user_id:
                 raise ValueError(f"profile {inp.profile} needs a Motley URL and user id in the trial environment")
             return {"type": "http", "url": inp.env.motley_url, "headers": {USER_ID_HEADER: inp.env.motley_user_id}}
-        env = slayer_server_env(os.environ)
+        env = slayer_server_env(os.environ, now=inp.env.now)
         # The CLI hands its whole environment to stdio servers, so `env -i` is what enforces the allow-list.
-        args = ["-i", *(f"{k}={v}" for k, v in env.items()), *inp.env.slayer_command]
+        argv = slayer_server_argv(inp.env.slayer_command, inp.env.store_dir, inp.profile)
         return {
             "type": "stdio",
             "command": ENV_BIN,
-            "args": [*args, "mcp", "--storage", str(inp.env.store_dir)],
+            "args": ["-i", *(f"{k}={v}" for k, v in env.items()), *argv],
             "env": env,
         }
 
@@ -235,7 +252,13 @@ class ClaudeAgent:
             model=self.model,
             max_turns=inp.env.max_turns,
             cwd=inp.env.trial_dir,
-            env={**TELEMETRY_ENV, **CACHE_ENV, "CLAUDE_CONFIG_DIR": str(config_dir), **inp.env.credentials},
+            env={
+                **TELEMETRY_ENV,
+                **CACHE_ENV,
+                TOOL_SEARCH_VAR: "true" if inp.env.tool_search else "false",
+                "CLAUDE_CONFIG_DIR": str(config_dir),
+                **inp.env.credentials,
+            },
         )
 
     async def _converse(
@@ -246,16 +269,20 @@ class ClaudeAgent:
         sink: TextIO,
         messages: list[Any],
         session: dict[str, Any],
+        received_s: list[float],
     ) -> None:
-        """Connect, check the loaded servers, ask, and stream into `messages` and the transcript until the result."""
+        """Connect, check the loaded servers, ask, and stream into `messages` and the transcript until the result;
+        each message's arrival, in seconds after the prompt was sent, goes to `received_s`."""
         await client.connect()
         status = await settled_status(client, inp.profile)
         session["mcp_status"] = status
         check_servers(inp.profile, status)
+        sent = self.clock()
         await client.query(inp.prompt)
         interrupted = False
         async for msg in client.receive_response():
             messages.append(msg)
+            received_s.append(self.clock() - sent)
             sink.write(transcript_line(msg) + "\n")
             sink.flush()
             if collector.submission is not None and not interrupted:
@@ -298,6 +325,7 @@ class ClaudeAgent:
         options = self.build_options(inp, config_dir, collector)
         client = self.client_factory(options)
         messages: list[Any] = []
+        received_s: list[float] = []
         session: dict[str, Any] = {}
         end_reason: EndReason = "error"
         error: str | None = None
@@ -306,7 +334,7 @@ class ClaudeAgent:
         with inp.env.transcript_path.open("w") as sink:
             try:
                 async with asyncio.timeout(inp.env.timeout_s):
-                    await self._converse(client, inp, collector, sink, messages, session)
+                    await self._converse(client, inp, collector, sink, messages, session, received_s)
                 result = next((m for m in reversed(messages) if isinstance(m, ResultMessage)), None)
                 end_reason, error = _end_reason(result, collector.submission is not None)
             except TimeoutError:
@@ -323,7 +351,12 @@ class ClaudeAgent:
             sink.write(json.dumps(self._session_line(inp, options, session, end_reason, error, collector), default=str))
             sink.write("\n")
         trace = normalize_messages(
-            messages, end_reason=end_reason, error=error, python_audits=collector.python_audits, profile=inp.profile
+            messages,
+            end_reason=end_reason,
+            error=error,
+            python_audits=collector.python_audits,
+            profile=inp.profile,
+            received_s=received_s,
         )
         trace.duration_s = time.monotonic() - start
         return AgentOutcome(submission=collector.submission, trace=trace)

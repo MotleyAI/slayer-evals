@@ -1,20 +1,21 @@
 {
+ "slayer_version": "2.5.0",
  "tool": "query",
  "args": {
   "query": {
-   "source_model": "orders_flat",
+   "population": "orders_flat",
    "dimensions": [
-    "region"
+    "orders_flat.region"
    ],
-   "measures": [
+   "metrics": [
     {
-     "formula": "sum(sum(amount, partition_by=city))",
-     "name": "v"
+     "metric": "sum(sum(orders_flat.amount, partition_by=orders_flat.city))",
+     "alias": "v"
     }
    ],
    "to_many_handling": "error"
   }
  },
  "is_error": true,
- "text": "Error executing tool query: ReaggregationError: The re-aggregation cannot attribute dimension(s) region to the operand dataset under to_many_handling='error'.\n  at measure 'v'\n  suggestion: Add them to the inner partition_by= so the operand is grained by them, or choose 'broadcast'/'associate'."
+ "text": "Error executing tool query: ReaggregationError: The re-aggregation cannot attribute dimension(s) region to the operand dataset under to_many_handling='error'.\n  at metric 'v'\n  suggestion: Add them to the inner partition_by= so the operand is grained by them, or omit to_many_handling to associate them."
 }
