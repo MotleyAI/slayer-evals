@@ -13,8 +13,8 @@ a list of them; required iff `covers` holds a pitfall kind, forbidden otherwise)
 SLayer definitions the prompt names), optional `now` (a date: the trial's "today" for a relative-date task) and
 optional `xfail` (an issue key with a reason, and optionally the `profiles` it applies to; without `profiles` it
 applies to every profile). A task with `now` SHALL show the agent its prompt led by one sentence stating that date
-(`Today is <weekday>, <day> <month> <year>.`), and its trials and reference query SHALL run on SLayer's clock pinned to
-it. The pitfall kinds SHALL be the closed list `fan_out`, `count_after_join`, `chasm`, `bridge`, `non_unique_key`,
+(`Today is <weekday>, <day> <month> <year>.`), and its reference query and its trials outside the Motley profiles SHALL run on
+SLayer's clock pinned to it. The pitfall kinds SHALL be the closed list `fan_out`, `count_after_join`, `chasm`, `bridge`, `non_unique_key`,
 `outer_join_filter`, `not_in_null`, `count_outer_join`, `filtered_total`, `distinct_reagg`, `missing_periods`,
 `filter_before_window`, `rows_window_gap`, `timestamp_bounds`, `avg_of_avgs`, `bucket_reaggregation`,
 `count_after_unnest`, `unnest_fan_out`, `null_element`, `same_element_and`. Loading MUST reject a file with an unknown

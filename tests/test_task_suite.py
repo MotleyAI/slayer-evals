@@ -28,6 +28,7 @@ from tests.helpers import REPO, make_jaffle_task, make_task, write_task
 TASKS_DIR = REPO / "tasks"
 REFUSAL = {"error": "TimeDimensionFieldError", "message_any": ["bucket"]}
 SUITE_DIRS = {"capability": "capability", "combo": "combo", "trap": "traps", "jaffle": "jaffle"}
+MOTLEY_PROFILES = ["motley", "motley+python"]
 
 
 def _full_set() -> list[Task]:
@@ -355,13 +356,16 @@ def test_committed_coverage_counts_bench_tasks_only(committed: list[Task]):
 def test_relative_date_task_pins_now(committed: list[Task]):
     relative = [t for t in committed if "Q20" in t.covers and t.suite == "capability" and t.now is not None]
     assert relative, "Q20 needs a relative-date task with a pinned clock"
-    assert all(t.xfail is None for t in relative)
+    # Motley's backend clock cannot be pinned yet; every other profile must run them.
+    assert all(t.xfail is None or sorted(t.xfail.profiles) == MOTLEY_PROFILES for t in relative)
 
 
 def test_last_three_months_runs_on_its_pinned_clock(committed: list[Task]):
     (q20,) = [t for t in committed if t.id == "q20-last-three-months"]
     assert q20.now == dt.date(2026, 1, 15)
-    assert q20.xfail is None
+    assert q20.xfail is not None
+    assert q20.xfail.issue == "DEV-2803"
+    assert sorted(q20.xfail.profiles) == MOTLEY_PROFILES
     # A relative range: the reference names no absolute month.
     assert "2025" not in json.dumps(q20.slayer_query)
 

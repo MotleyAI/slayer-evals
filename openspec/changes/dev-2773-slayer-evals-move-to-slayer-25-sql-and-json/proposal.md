@@ -15,7 +15,7 @@ about what passing cost.
   on current spellings.
 - Pin the clock: a task may set `now`; the agent's prompt then starts with "Today is …", SLayer's server runs with
   `SLAYER_NOW` set to it (never inherited from the host), and the proofs run on it. `q20-last-three-months` loses its
-  xfail; `q27-tag-count-groups` loses its xfail if its proof passes on 2.5.
+  xfail outside the Motley profiles, whose backend clock cannot be pinned yet (DEV-2803); `q27-tag-count-groups` loses its xfail if its proof passes on 2.5.
 - Profiles carry extra server arguments: four new profiles `slayer-sql`, `slayer-sql+python`, `slayer-json`,
   `slayer-json+python` (`--flavor sql|json`); `slayer`/`slayer+python` keep the server's default. Each distinct server
   command is probed at run start; a server that refuses its arguments aborts the run before any trial, so the flavoured

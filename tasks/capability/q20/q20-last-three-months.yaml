@@ -9,3 +9,7 @@ truth_sql: |
   group by 1
 slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}], "time_dimensions": [{"field": "orders.order_date", "granularity": "month", "date_range": "last 3 months"}]}}
 compare: {keys: [month], values: [revenue]}
+xfail:
+  issue: DEV-2803
+  reason: Motley's backend clock cannot be pinned, so relative ranges run on the real date
+  profiles: [motley, motley+python]

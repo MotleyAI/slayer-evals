@@ -126,7 +126,7 @@
   - the trial-environment date, and `SLAYER_NOW` built fresh in the server environment;
   - proofs per `now`;
   - the deny-list over `agent_prompt`;
-  - `q20-last-three-months` with `now: 2026-01-15`, a relative `date_range` and no xfail.
+  - `q20-last-three-months` with `now: 2026-01-15`, a relative `date_range` and an xfail only for `motley` and `motley+python` (DEV-2803).
 
   Then delete the patch file. Verify: the 1.3, 1.4 and 1.10 clock tests pass.
 - [x] 2.5 `q27-tag-count-groups`: remove its xfail if its proof passes on 2.5; otherwise STOP and ask. Verify: the

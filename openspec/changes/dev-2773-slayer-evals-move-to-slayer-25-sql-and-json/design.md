@@ -119,6 +119,8 @@ The decisions log from planning, each with the options weighed and who decided.
 27. **Clock isolation** (codex). The pinned date travels on the trial environment, and the server environment is built
     fresh from the allow-list plus that date. The probe never gets one. Tests cover a host `SLAYER_NOW` with an unpinned
     trial and with the probe.
+29. **Motley clock** (codex, user). The Motley backend has no pinnable clock, so `q20-last-three-months` keeps an
+    xfail scoped to `motley` and `motley+python` against DEV-2803.
 28. **Explicit test list** for the high-risk paths (codex). They are listed in tasks.md.
 
 Technical notes:
