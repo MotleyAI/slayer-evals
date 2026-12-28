@@ -19,18 +19,23 @@ def test_baseline_report_regenerates():
     assert render_report(BASELINE) == (BASELINE / "report.md").read_text()
 
 
-def test_baseline_covers_all_tasks_in_all_profiles():
+def test_baseline_holds_committed_tasks_once_per_profile():
     md = RunMetadata.model_validate_json((BASELINE / "metadata.json").read_text())
     assert md.models == ["claude-opus-5-5"]
     assert md.mode == "repeat"
     assert md.n == 1
     assert tuple(md.profiles) == BASELINE_PROFILES
     results = baseline_results()
-    tasks = load_tasks(REPO / "tasks")
+    committed = {t.id: t for t in load_tasks(REPO / "tasks")}
+    ran = {r.task_id for r in results}
+    assert ran <= set(committed)
     per_combo = Counter((r.task_id, r.profile) for r in results)
-    assert per_combo == {(t.id, p): 1 for t in tasks for p in BASELINE_PROFILES}
+    assert per_combo == {(tid, p): 1 for tid in ran for p in BASELINE_PROFILES}
     assert not {r.profile for r in results} - set(BASELINE_PROFILES)
-    assert {row for r in results for row in r.covers if row in COVERED_ROWS} == set(COVERED_ROWS)
+    assert {tid for tid, t in committed.items() if t.dataset == "jaffle"} <= ran
+    assert len({tid for tid in ran if committed[tid].dataset == "jaffle"}) == 24
+    covered = {row for r in results for row in r.covers if row in COVERED_ROWS}
+    assert covered == {row for tid in ran for row in committed[tid].rows}
     assert len(list((BASELINE / "traces").glob("*.json"))) == len(results)
 
 
@@ -46,8 +51,16 @@ def test_readme_summarises_the_baseline():
     assert "results/baseline" in readme
     for profile in PROFILES:
         assert f"`{profile}`" in readme, profile
-    for suite in ("capability", "combo", "trap", "jaffle"):
+    for suite in ("capability", "combo", "trap", "jaffle", "memory", "explore"):
         assert suite in readme.lower(), suite
+
+
+def test_readme_documents_the_newer_task_kinds():
+    readme = (REPO / "README.md").read_text()
+    for text in ("--split", "--toolset", "holdout", "lookup", "requires_args", "many_rows"):
+        assert text in readme, text
+    for text in ("C14", "C26", "Q29", "Q30", "utc_bucketing", "missing_inner_periods", "additive_over_time"):
+        assert text in readme, text
 
 
 def test_readme_names_the_baseline_versions():

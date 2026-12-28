@@ -103,3 +103,30 @@ def test_snapshot_tolerates_last_bit_float_noise(tmp_path: Path):
     drifted = {"t": Table(columns=["v"], rows=[[0.31]])}
     with pytest.raises(SnapshotDriftError):
         check_snapshots(drifted, snap)
+
+
+# Lookups have no truth and no snapshot.
+
+
+def _questions_and_a_lookup() -> list:
+    return [
+        make_task(id="a", truth_sql="select 1 as x"),
+        make_task(id="b", truth_sql="select 2 as x"),
+        make_task(id="e-lookup", covers=["C26"]),
+    ]
+
+
+def test_lookup_has_no_truth(db: Path):
+    assert set(compute_truths(_questions_and_a_lookup(), db)) == {"a", "b"}
+
+
+def test_lookups_have_no_snapshot(db: Path, tmp_path: Path):
+    truths = compute_truths(_questions_and_a_lookup(), db)
+    snap = tmp_path / "truth"
+    write_snapshots(truths, snap)
+    assert sorted(p.stem for p in snap.glob("*.json")) == ["a", "b"]
+    check_snapshots(truths, snap)
+    (snap / "e-lookup.json").write_text('{"columns": [], "rows": []}')
+    with pytest.raises(SnapshotDriftError) as exc:
+        check_snapshots(truths, snap)
+    assert "e-lookup" in str(exc.value)

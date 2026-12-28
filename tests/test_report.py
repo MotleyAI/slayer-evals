@@ -1000,3 +1000,175 @@ def test_failed_call_digest_reads_the_population(tmp_path: Path):
     (call,) = [x for x in failures(report).splitlines() if "`query`" in x]
     assert "orders" in call
     assert "count(orders.*)" in call
+
+
+# The newer suites, the hold-out split, the toolset and the written-join flag.
+
+BENCH_RULES_NOTE = ("memory", "business rules", "system prompt", "search")
+LOOKUP_NOTE = ("lookup", "field", "dataset", "metric", "automatically")
+
+
+def held(lines: list[dict[str, Any]], holdout: bool | None) -> list[dict[str, Any]]:
+    return lines if holdout is None else [{**x, "holdout": holdout} for x in lines]
+
+
+def suite_rows(report: str, title: str = "Results by suite") -> list[str]:
+    return [bare(r["Suite"]) for r in table_with(block(report, title), "Suite")]
+
+
+def paragraphs_with(report: str, *words: str) -> list[str]:
+    paragraphs = [" ".join(p.lower().split()) for p in report.split("\n\n")]
+    return [p for p in paragraphs if all(w in p for w in words)]
+
+
+def new_suites_report(tmp_path: Path) -> str:
+    lines = [
+        *outcomes("q1-a", "slayer", {(True, True): 2}),
+        *outcomes("m-rule", "slayer", {(True, True): 1, (True, False): 1, (False, False): 1}, covers=("C25",)),
+        *outcomes("m-rule", RAW, {(True, True): 2, (False, False): 1}, covers=("C25",), tokens=4000),
+        *outcomes("e-field", "slayer", {(True, True): 3, (False, False): 1}, covers=("C26",)),
+        *outcomes("e-field", RAW, {(False, False): 4}, covers=("C26",)),
+    ]
+    return new_run(tmp_path, ["slayer", RAW], lines, n=4)
+
+
+def test_memory_and_explore_rows(tmp_path: Path):
+    report = new_suites_report(tmp_path)
+    assert suite_rows(report) == ["capability", "memory", "explore", "all"]
+    assert suite_rows(report, "Tokens by suite") == ["capability", "memory", "explore", "all"]
+    assert suite_cell(report, "memory", "slayer", None) == "2 / 1 / 1"
+    assert suite_cell(report, "memory", RAW, None) == "2 / 2 / 2"
+    assert suite_trials(report, "memory") == "3"
+    assert suite_cell(report, "explore", "slayer", None) == "3 / 3 / 3"
+    assert suite_cell(report, "explore", RAW, None) == "0 / 0 / 0"
+    assert suite_trials(report, "explore") == "4"
+    assert tokens_cell(report, "memory", RAW) == "67 % · 4,000 · 6,000"
+
+
+def test_memory_and_explore_notes(tmp_path: Path):
+    report = new_suites_report(tmp_path)
+    assert len(paragraphs_with(report, *BENCH_RULES_NOTE)) == 1
+    (lookup_note,) = paragraphs_with(report, *LOOKUP_NOTE)
+    assert re.search(r"no query|without a query", lookup_note)
+    assert "sql+python" in lookup_note or "raw-sql" in lookup_note
+
+
+def test_notes_follow_the_suites_a_run_holds(tmp_path: Path, repeat_report: str):
+    assert not paragraphs_with(repeat_report, *BENCH_RULES_NOTE)
+    assert "lookup" not in repeat_report.lower()
+    assert headline_suites(repeat_report) == {"capability", "combo", "trap"}
+    memory_only = new_run(tmp_path, ["slayer"], outcomes("m-rule", "slayer", {(True, True): 1}, covers=("C25",)))
+    assert suite_rows(memory_only) == ["memory", "all"]
+    assert len(paragraphs_with(memory_only, *BENCH_RULES_NOTE)) == 1
+    assert "lookup" not in memory_only.lower()
+
+
+def test_memory_and_explore_trials_in_the_task_table(tmp_path: Path):
+    report = new_suites_report(tmp_path)
+    rows = {bare(r["Task"]): r for r in table_with(section(report, "slayer"), "Task", "Suite")}
+    assert bare(rows["m-rule"]["Suite"]) == "memory"
+    assert bare(rows["e-field"]["Suite"]) == "explore"
+    assert row_counts(report, "slayer", "C25")["Trials"] == "3"
+    assert row_counts(report, "slayer", "C26")["Trials"] == "4"
+
+
+def split_report(tmp_path: Path, tune: bool | None = False, hold: bool | None = True) -> str:
+    lines = [
+        *held(outcomes("q1-a", "slayer", {(True, True): 5, (True, False): 1}, tokens=2000), tune),
+        *held(outcomes("t-a", "slayer", {(False, False): 2}, covers=("Q6", "fan_out")), tune),
+        *held(outcomes("q4-a", "slayer", {(True, True): 1, (False, True): 3}, covers=("Q4",), tokens=8000), hold),
+    ]
+    return new_run(tmp_path, ["slayer"], lines, n=6)
+
+
+def test_split_rows(tmp_path: Path):
+    report = split_report(tmp_path)
+    for title in ("Results by suite", "Tokens by suite"):
+        assert suite_rows(report, title) == ["capability", "trap", "all", "tuning", "hold-out"], title
+    assert (suite_trials(report, "tuning"), suite_cell(report, "tuning", "slayer", None)) == ("8", "6 / 5 / 5")
+    assert (suite_trials(report, "hold-out"), suite_cell(report, "hold-out", "slayer", None)) == ("4", "1 / 4 / 1")
+    assert (suite_trials(report, "all"), suite_cell(report, "all", "slayer", None)) == ("12", "7 / 9 / 6")
+    assert tokens_cell(report, "hold-out", "slayer") == "25 % · 8,000 · 32,000"
+
+
+@pytest.mark.parametrize("tune, hold", [(None, True), (False, None), (None, None)])
+def test_split_unknown_shows_no_split_rows(tmp_path: Path, tune: bool | None, hold: bool | None):
+    report = split_report(tmp_path, tune, hold)
+    for title in ("Results by suite", "Tokens by suite"):
+        assert suite_rows(report, title) == ["capability", "trap", "all"], title
+
+
+@pytest.mark.parametrize("holdout, rows", [(False, ["tuning"]), (True, ["hold-out"])])
+def test_split_row_only_for_a_part_the_run_holds(tmp_path: Path, holdout: bool, rows: list[str]):
+    report = split_report(tmp_path, holdout, holdout)
+    assert suite_rows(report) == ["capability", "trap", "all", *rows]
+    assert suite_cell(report, rows[0], "slayer", None) == suite_cell(report, "all", "slayer", None)
+
+
+def test_old_runs_show_no_split_rows(repeat_report: str):
+    assert not {"tuning", "hold-out"} & set(suite_rows(repeat_report))
+
+
+def test_toolset_in_the_header(tmp_path: Path, repeat_report: str):
+    report = new_run(tmp_path, ["slayer"], [line("q1-a", "slayer")], toolset="query")
+    assert run_rows(report)["Toolset"] == "query"
+    assert "Toolset" not in run_rows(repeat_report)
+    assert "Toolset" not in run_rows(new_run(tmp_path / "none", ["slayer"], [line("q1-a", "slayer")], toolset=None))
+
+
+NEW_ROW_TITLES = {
+    "Q26": "Metrics without a join path",
+    "Q27": "List columns",
+    "Q29": "Set queries and explicit joins",
+    "C19": "Shared time axis across facts",
+    "C25": "Agent memories",
+}
+
+
+def test_rows_of_the_newer_releases_in_the_per_row_table(tmp_path: Path):
+    lines = [line(f"task-{row.lower()}", "slayer", covers=(row,)) for row in NEW_ROW_TITLES]
+    report = new_run(tmp_path, ["slayer"], lines)
+    rows = table_with(section(report, "slayer"), "Row", "Tasks", "Trials", CSB)
+    by_row = {r["Row"]: r for r in rows}
+    for row, title in NEW_ROW_TITLES.items():
+        assert (by_row[row]["Feature"], by_row[row]["Tasks"], by_row[row]["Trials"]) == (title, "1", "1"), row
+    order = [r["Row"] for r in rows]
+    assert order == [*(f"Q{i}" for i in range(1, 32)), "C14", "C17", "C19", "C20", "C21", "C25", "C26"]
+    for row in ("Q30", "C14", "C17", "C20", "C21", "C26"):
+        assert by_row[row]["Feature"], row
+        assert by_row[row]["Trials"] == "0", row
+        assert "not covered" not in " ".join(by_row[row].values()), row
+    for row in ("Q19", "Q22", "Q28", "Q31"):
+        assert "not covered" in " ".join(by_row[row].values()), row
+    assert len({r["Feature"] for r in rows}) == len(rows)
+
+
+def test_written_join_count(tmp_path: Path):
+    lines = [
+        line("q29-a", "slayer", trial=1, covers=("Q29",), written_join=True),
+        line("q29-a", "slayer", trial=2, covers=("Q29",), written_join=True, correct=False),
+        *[line("q29-a", "slayer", trial=k, covers=("Q29",)) for k in (3, 4, 5)],
+    ]
+    report = new_run(tmp_path, ["slayer"], lines, n=5)
+    (q29,) = [r for r in table_with(section(report, "slayer"), "Row", "Written join") if r["Row"] == "Q29"]
+    assert (q29["Trials"], q29["Written join"], q29["SLayer SQL"]) == ("5", "2", "0")
+    (flags,) = [x for x in failures(report).splitlines() if "flags:" in x]
+    assert "Written join" in flags
+
+
+def test_old_verdicts_read_no_written_join(repeat_report: str):
+    assert row_counts(repeat_report, "slayer", "Q1")["Written join"] == "0"
+
+
+def test_report_with_the_new_fields_regenerates_byte_identical(tmp_path: Path):
+    run = tmp_path / "run"
+    (run / "traces").mkdir(parents=True)
+    base = json.loads((FIXTURES / "run_repeat" / "metadata.json").read_text())
+    (run / "metadata.json").write_text(
+        json.dumps({**base, "models": [MODEL], "profiles": ["slayer"], "toolset": "all"})
+    )
+    lines = held(outcomes("m-rule", "slayer", {(True, True): 1, (False, False): 1}, covers=("C25",)), True)
+    (run / "results.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
+    first = write_report(run).read_bytes()
+    assert write_report(run).read_bytes() == first
+    assert run_rows(first.decode())["Toolset"] == "all"

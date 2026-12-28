@@ -17,6 +17,7 @@ import pytest
 from mcp import Client, StdioServerParameters
 from pydantic import ValidationError
 
+import slayer_evals.dataset as dataset_pkg
 import slayer_evals.runner as runner_pkg
 import slayer_evals.runner.run as run_module
 from slayer_evals.agents.claude import AnswerCollector, ClaudeAgent
@@ -465,7 +466,9 @@ def test_trial_gets_its_tasks_dataset(tmp_path: Path, built: BuiltDataset, built
         dataset = "jaffle" if "ID j" in rec["input"]["prompt"] else "bench"
         e = rec["input"]["env"]
         assert Path(e["db_path"]).name == DATASET_SPECS[dataset].db_file
-        assert rec["datasources"] == [DATASET_SPECS[dataset].datasource]
+        assert rec["datasources"] == (
+            ["archive", "bench"] if dataset == "bench" else [DATASET_SPECS[dataset].datasource]
+        )
         assert Path(e["db_path"]).parent != (built_jaffle if dataset == "jaffle" else built).dir
     jaffle_orders = {rec["orders"] for rec in runs if "ID j" in rec["input"]["prompt"]}
     assert min(jaffle_orders) > 1_000_000
@@ -781,3 +784,293 @@ def test_old_run_files_load():
     md = RunMetadata.model_validate(raw)
     assert md.tool_search is True
     assert md.surfaces == []
+
+
+# The hold-out split, the two newer suites and the C rows in selection.
+
+
+def _split_set() -> list[Any]:
+    return [
+        make_task(id="a", covers=["Q1"], holdout=True),
+        make_task(id="b", covers=["Q4"]),
+        make_task(id="c", covers=["Q6", "fan_out"], holdout=True),
+        make_task(id="d", covers=["Q6", "chasm"]),
+        make_task(id="e", covers=["C21"]),
+        make_task(id="f", covers=["Q2", "C21"]),
+    ]
+
+
+def test_split_defaults_to_all():
+    assert RunConfig().split == "all"
+    assert RunConfig().toolset is None
+
+
+@pytest.mark.parametrize(
+    "split, ids",
+    [("tune", ["b", "d", "e", "f"]), ("holdout", ["a", "c"]), ("all", ["a", "b", "c", "d", "e", "f"])],
+)
+def test_select_by_split(split: Any, ids: list[str]):
+    assert [t.id for t in select_tasks(_split_set(), RunConfig(split=split))] == ids
+    assert len(select_tasks(_split_set(), RunConfig())) == 6
+
+
+def test_split_combines_with_other_filters():
+    tasks = _split_set()
+    assert [t.id for t in select_tasks(tasks, RunConfig(suites=["trap"], split="holdout"))] == ["c"]
+    assert [t.id for t in select_tasks(tasks, RunConfig(suites=["trap"], split="tune"))] == ["d"]
+    assert [t.id for t in select_tasks(tasks, RunConfig(task_ids=["a", "b"], split="tune"))] == ["b"]
+    assert select_tasks(tasks, RunConfig(rows=["C21"], split="holdout")) == []
+
+
+def test_unknown_split_refused():
+    with pytest.raises(ValidationError):
+        RunConfig(split="test")
+
+
+def test_select_by_the_newer_suites_and_rows():
+    tasks = [
+        *_split_set(),
+        make_task(id="m-1", covers=["C25"]),
+        make_task(id="m-2", covers=["C25", "Q5"]),
+        make_task(id="x-1", covers=["C26"]),
+    ]
+    assert [t.id for t in select_tasks(tasks, RunConfig(suites=["memory"]))] == ["m-1", "m-2"]
+    assert [t.id for t in select_tasks(tasks, RunConfig(suites=["explore"]))] == ["x-1"]
+    assert [t.id for t in select_tasks(tasks, RunConfig(rows=["C21"]))] == ["e", "f"]
+    assert [t.id for t in select_tasks(tasks, RunConfig(rows=["C26", "C25"]))] == ["m-1", "m-2", "x-1"]
+    with pytest.raises(ValueError, match="C17"):
+        select_tasks(tasks, RunConfig(rows=["C17"]))
+
+
+def test_split_filter_run(tmp_path: Path, built: BuiltDataset, env: Path):
+    td = tasks_dir_with(
+        tmp_path,
+        task_doc("a", "Q1", "ANSWER 7", holdout=True),
+        task_doc("b", "Q4", "ANSWER 7"),
+        task_doc("c", "Q7", "ANSWER 7"),
+    )
+    held = run_benchmark(config(tmp_path, built, td, split="holdout"), environ=ENV)
+    assert [r.task_id for r in results(held)] == ["a"]
+    tuned = run_benchmark(config(tmp_path, built, td, split="tune", out_dir=tmp_path / "tuned"), environ=ENV)
+    assert sorted(r.task_id for r in results(tuned)) == ["b", "c"]
+
+
+def test_results_carry_the_split(tmp_path: Path, built: BuiltDataset, env: Path):
+    td = tasks_dir_with(tmp_path, task_doc("a", "Q1", "ANSWER 7", holdout=True), task_doc("b", "Q4", "ANSWER 7"))
+    run_dir = run_benchmark(config(tmp_path, built, td, profiles=["slayer", "sql+python"]), environ=ENV)
+    lines = [json.loads(x) for x in (run_dir / "results.jsonl").read_text().splitlines()]
+    assert len(lines) == 4
+    assert {(x["task_id"], x["holdout"]) for x in lines} == {("a", True), ("b", False)}
+    assert {(r.task_id, r.holdout) for r in results(run_dir)} == {("a", True), ("b", False)}
+
+
+def test_agent_sees_no_hold_out_mark(tmp_path: Path, built: BuiltDataset, env: Path):
+    td = tasks_dir_with(tmp_path, task_doc("a", "Q23", "ANSWER 7", holdout=True, requires_args=["variables"]))
+    run_benchmark(config(tmp_path, built, td), environ=ENV)
+    (rec,) = recorded_runs(env)
+    assert set(rec["input"]) == {"prompt", "profile", "env"}
+    blob = json.dumps(rec["input"])
+    for leak in ("holdout", "requires_args", "variables", "Q23"):
+        assert leak not in blob, leak
+
+
+# Lookups and memory tasks in a run.
+
+SECRET_FIELD = "secret_dataset_marker.secret_field_marker"
+
+
+def lookup_doc(tid: str, prompt: str, reference: str = "customers.credit", kind: str = "field", **kw: Any):
+    return {"id": tid, "covers": ["C26"], "prompt": prompt, "lookup": {"kind": kind, "reference": reference, **kw}}
+
+
+def memory_doc(tid: str, prompt: str) -> dict[str, Any]:
+    return task_doc(tid, "C25", prompt, naive_sql="select 8.0 as v")
+
+
+def test_lookup_trial_graded_without_truth(
+    tmp_path: Path, built: BuiltDataset, env: Path, monkeypatch: pytest.MonkeyPatch
+):
+    computed: list[list[str]] = []
+    real = run_module.compute_truths
+
+    def spy(tasks: Any, db_path: Path) -> Any:
+        truths = real(tasks, db_path)
+        computed.append(sorted(truths))
+        return truths
+
+    monkeypatch.setattr(run_module, "compute_truths", spy)
+    td = tasks_dir_with(
+        tmp_path,
+        lookup_doc("e-right", "NAME `Customers.Credit`"),
+        lookup_doc("e-wrong", "NAME customers.discount"),
+        task_doc("q", "Q1", "ANSWER 7"),
+    )
+    run_dir = run_benchmark(config(tmp_path, built, td), environ=ENV)
+    by_id = {r.task_id: r for r in results(run_dir)}
+    assert set(by_id) == {"e-right", "e-wrong", "q"}
+    assert all(r.verdict is not None and r.end_reason == "submitted" for r in by_id.values())
+    assert (by_id["e-right"].passed, by_id["e-wrong"].passed, by_id["q"].passed) == (True, False, True)
+    assert by_id["e-right"].covers == ["C26"]
+    assert [ids for ids in computed if ids] == [["q"]]
+    measures = by_id["e-right"].measures
+    assert measures is not None
+    assert measures.first_correct_call is None
+
+
+def test_run_of_lookups_only_still_builds_their_dataset(tmp_path: Path, env: Path, monkeypatch: pytest.MonkeyPatch):
+    built_sets: list[set[str]] = []
+    real = run_module.build_datasets
+
+    def spy(root: Path, datasets: Any, *args: Any, **kw: Any) -> Any:
+        built_sets.append(set(datasets))
+        return real(root, datasets, *args, **kw)
+
+    monkeypatch.setattr(run_module, "build_datasets", spy)
+    td = tasks_dir_with(tmp_path, lookup_doc("e-right", "NAME customers.credit"))
+    cfg = RunConfig(tasks_dir=td, out_dir=tmp_path / "runs", agent=FAKE, auth_mode="api-key", profiles=["slayer"])
+    (r,) = results(run_benchmark(cfg, environ=ENV))
+    assert built_sets == [{"bench"}]
+    assert r.passed
+    (rec,) = recorded_runs(env)
+    assert rec["orders"] > 0
+    assert rec["datasources"] == ["archive", "bench"]
+
+
+def test_lookup_hides_its_reference(tmp_path: Path, built: BuiltDataset, env: Path):
+    doc = lookup_doc("e-secret", "NAME x", reference=SECRET_FIELD, accept=[f"secret_path_marker.{SECRET_FIELD}"])
+    run_benchmark(
+        config(tmp_path, built, tasks_dir_with(tmp_path, doc), profiles=["slayer", "sql+python"]), environ=ENV
+    )
+    runs = recorded_runs(env)
+    assert len(runs) == 2
+    for rec in runs:
+        assert set(rec["input"]) == {"prompt", "profile", "env"}
+        assert rec["input"]["prompt"] == "NAME x"
+        blob = json.dumps(rec)
+        for leak in ("secret_dataset_marker", "secret_field_marker", "secret_path_marker", "lookup", "C26", "accept"):
+            assert leak not in blob, leak
+
+
+def test_metric_lookup_auto_fails_in_raw_sql(tmp_path: Path, built: BuiltDataset, env: Path):
+    td = tasks_dir_with(
+        tmp_path,
+        lookup_doc("e-metric", "NAME orders.aov\nID metric", reference="orders.aov", kind="metric"),
+        lookup_doc("e-field", "NAME customers.credit\nID field"),
+    )
+    run_dir = run_benchmark(config(tmp_path, built, td, profiles=["slayer", "sql+python"]), environ=ENV)
+    by = {(r.task_id, r.profile): r for r in results(run_dir)}
+    auto = by[("e-metric", "sql+python")]
+    assert auto.end_reason == "auto_fail"
+    assert auto.verdict is not None
+    assert (auto.verdict.correct, auto.verdict.single_query) == (False, False)
+    assert any("orders.aov" in reason for reason in auto.verdict.correct_reasons)
+    stem = f"e-metric__sql+python__{auto.model}__1"
+    assert not (run_dir / "transcripts" / f"{stem}.jsonl").exists()
+    trace = Trace.model_validate_json((run_dir / "traces" / f"{stem}.json").read_text())
+    assert (trace.profile, trace.end_reason, trace.calls) == ("sql+python", "auto_fail", [])
+    started = Counter((r["input"]["prompt"].rsplit(" ", 1)[-1], r["input"]["profile"]) for r in recorded_runs(env))
+    assert started == {("metric", "slayer"): 1, ("field", "slayer"): 1, ("field", "sql+python"): 1}
+    others = [r for key, r in by.items() if key != ("e-metric", "sql+python")]
+    assert len(others) == 3
+    assert all(r.end_reason == "submitted" and r.passed for r in others)
+
+
+def test_metric_lookup_auto_fail_runs_once_in_until_pass(tmp_path: Path, built: BuiltDataset, env: Path):
+    td = tasks_dir_with(tmp_path, lookup_doc("e-metric", "NAME orders.aov", reference="orders.aov", kind="metric"))
+    cfg = config(tmp_path, built, td, profiles=["sql+python"], n=3, mode="until-pass")
+    rs = results(run_benchmark(cfg, environ=ENV))
+    assert [(r.trial, r.end_reason) for r in rs] == [(1, "auto_fail")]
+    assert recorded_runs(env) == []
+
+
+def test_bench_rules_only_for_raw_sql_on_memory_tasks(
+    tmp_path: Path, built: BuiltDataset, built_jaffle: BuiltDataset, env: Path
+):
+    td = tasks_dir_with(
+        tmp_path,
+        task_doc("a", "Q1", "ANSWER 7\nID plain"),
+        memory_doc("m-a", "ANSWER 7\nID memory"),
+        lookup_doc("e-a", "NAME customers.credit\nID lookup"),
+        jaffle_doc("j-a", "ANSWER 7\nID jaffle"),
+    )
+    run_benchmark(config(tmp_path, built, td, profiles=["slayer", "slayer+python", "sql+python"]), environ=ENV)
+    rules = {
+        (rec["input"]["prompt"].rsplit(" ", 1)[-1], rec["input"]["profile"]): rec["input"]["env"].get("business_rules")
+        for rec in recorded_runs(env)
+    }
+    assert len(rules) == 12
+    assert rules.pop(("memory", "sql+python")) == dataset_pkg.bench_rules()
+    assert rules.pop(("jaffle", "sql+python")) == jaffle_rules()
+    assert set(rules.values()) == {None}
+    assert dataset_pkg.bench_rules() != jaffle_rules()
+
+
+# The toolset of a run.
+
+
+def test_toolset_reaches_probe_trials_and_metadata(tmp_path: Path, built: BuiltDataset, env: Path):
+    command, record = recording_slayer(tmp_path)
+    td = tasks_dir_with(tmp_path, task_doc("a", "Q1", "ANSWER 7"))
+    cfg = config(tmp_path, built, td, profiles=["slayer", "slayer-sql"], slayer_command=command, toolset="query")
+    run_dir = run_benchmark(cfg, environ=ENV)
+    argvs = sorted((x["argv"] for x in launches(record)), key=len)
+    assert len(argvs) == 2
+    assert [argv[:2] for argv in argvs] == [["mcp", "--storage"]] * 2
+    assert argvs[0][3:] == ["--toolset", "query"]
+    assert argvs[1][3:] == ["--flavor", "sql", "--toolset", "query"]
+    runs = recorded_runs(env)
+    assert len(runs) == 2
+    assert {r["input"]["env"].get("toolset") for r in runs} == {"query"}
+    assert metadata_json(run_dir)["toolset"] == "query"
+    assert RunMetadata.model_validate_json((run_dir / "metadata.json").read_text()).toolset == "query"
+
+
+def test_run_without_a_toolset_passes_no_toolset_argument(tmp_path: Path, built: BuiltDataset, env: Path):
+    command, record = recording_slayer(tmp_path)
+    td = tasks_dir_with(tmp_path, task_doc("a", "Q1", "ANSWER 7"))
+    cfg = config(tmp_path, built, td, profiles=["slayer", "slayer-sql", "sql+python"], slayer_command=command)
+    run_dir = run_benchmark(cfg, environ=ENV)
+    assert len(launches(record)) == 2
+    assert not any("--toolset" in x["argv"] for x in launches(record))
+    assert {r["input"]["env"].get("toolset") for r in recorded_runs(env)} == {None}
+    assert metadata_json(run_dir).get("toolset") is None
+    assert RunMetadata.model_validate_json((run_dir / "metadata.json").read_text()).toolset is None
+
+
+def test_toolset_all_is_passed_as_given(tmp_path: Path, built: BuiltDataset, env: Path):
+    command, record = recording_slayer(tmp_path)
+    td = tasks_dir_with(tmp_path, task_doc("a", "Q1", "ANSWER 7"))
+    run_benchmark(config(tmp_path, built, td, slayer_command=command, toolset="all"), environ=ENV)
+    (probe,) = launches(record)
+    assert probe["argv"][3:] == ["--toolset", "all"]
+
+
+def test_unknown_toolset_refused():
+    with pytest.raises(ValidationError) as exc:
+        RunConfig(toolset="minimal")
+    assert "all" in str(exc.value)
+    assert "query" in str(exc.value)
+
+
+def test_host_flavour_and_toolset_do_not_reach_the_probe(
+    tmp_path: Path, built: BuiltDataset, env: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("SLAYER_MCP_FLAVOR", "sql")
+    monkeypatch.setenv("SLAYER_MCP_TOOLSET", "query")
+    command, record = recording_slayer(tmp_path)
+    td = tasks_dir_with(tmp_path, task_doc("a", "Q1", "ANSWER 7"))
+    run_benchmark(config(tmp_path, built, td, slayer_command=command), environ=ENV)
+    (probe,) = launches(record)
+    assert "SLAYER_MCP_FLAVOR" not in probe["env"]
+    assert "SLAYER_MCP_TOOLSET" not in probe["env"]
+    assert probe["argv"][3:] == []
+
+
+def test_old_run_files_load_without_split_or_toolset():
+    fixture = REPO / "tests" / "fixtures" / "run_repeat"
+    for line in (fixture / "results.jsonl").read_text().splitlines():
+        assert "holdout" not in json.loads(line)
+        assert TrialResult.model_validate_json(line).holdout is None
+    raw = json.loads((fixture / "metadata.json").read_text())
+    assert "toolset" not in raw
+    assert RunMetadata.model_validate(raw).toolset is None

@@ -412,3 +412,77 @@ async def test_raw_sql_python_is_not_given_the_database(tmp_path: Path, built: B
     assert db_path.name not in seen["files"]
     assert str(db_path) not in json.dumps(seen["env"])
     assert Path(seen["cwd"]).resolve() != db_path.parent.resolve()
+
+
+# The toolset argument of the SLayer server.
+
+
+def options_with_toolset(tmp_path: Path, profile: Profile, toolset: str | None):
+    inp = make_input(tmp_path, profile=profile, toolset=toolset)
+    config_dir = tmp_path / "cfg"
+    config_dir.mkdir()
+    return inp, ClaudeAgent(model=MODEL).build_options(inp, config_dir=config_dir, collector=AnswerCollector())
+
+
+@pytest.mark.parametrize(
+    "profile, toolset, tail",
+    [
+        ("slayer", "query", ["--toolset", "query"]),
+        ("slayer+python", "all", ["--toolset", "all"]),
+        ("slayer-sql", "query", ["--flavor", "sql", "--toolset", "query"]),
+        ("slayer-json+python", "query", ["--flavor", "json", "--toolset", "query"]),
+        ("slayer-sql", None, ["--flavor", "sql"]),
+        ("slayer", None, []),
+    ],
+)
+def test_toolset_argument_reaches_the_server(tmp_path: Path, profile: Profile, toolset: str | None, tail: list[str]):
+    inp, opts = options_with_toolset(tmp_path, profile, toolset)
+    args = servers_of(opts)["slayer"]["args"]
+    start = args.index(inp.env.slayer_command[0])
+    assert args[start:] == [inp.env.slayer_command[0], "mcp", "--storage", str(inp.env.store_dir), *tail]
+
+
+@pytest.mark.parametrize(
+    "profile, toolset, tail",
+    [
+        ("slayer", "query", ["--toolset", "query"]),
+        ("slayer-sql", "query", ["--flavor", "sql", "--toolset", "query"]),
+        ("slayer-json", "all", ["--flavor", "json", "--toolset", "all"]),
+        ("slayer-sql", None, ["--flavor", "sql"]),
+    ],
+)
+def test_slayer_argv_with_a_toolset(tmp_path: Path, profile: Profile, toolset: str | None, tail: list[str]):
+    store = tmp_path / "store"
+    argv = claude_module.slayer_server_argv(["/opt/slayer/bin/slayer"], store, profile, toolset)
+    assert argv == ["/opt/slayer/bin/slayer", "mcp", "--storage", str(store), *tail]
+
+
+@pytest.mark.parametrize("profile", ["sql+python", "motley"])
+def test_toolset_without_a_slayer_server(tmp_path: Path, profile: Profile):
+    _, opts = options_with_toolset(tmp_path, profile, "query")
+    assert "slayer" not in servers_of(opts)
+    assert "--toolset" not in json.dumps({k: v for k, v in servers_of(opts).items() if k != "bench"})
+
+
+def test_host_flavour_and_toolset_do_not_reach_the_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("SLAYER_MCP_FLAVOR", "sql")
+    monkeypatch.setenv("SLAYER_MCP_TOOLSET", "query")
+    _, opts = options(tmp_path)
+    slayer = servers_of(opts)["slayer"]
+    for var in ("SLAYER_MCP_FLAVOR", "SLAYER_MCP_TOOLSET"):
+        assert var not in slayer["env"]
+        assert not any(a.startswith(f"{var}=") for a in slayer["args"])
+        assert var not in SLAYER_ENV_ALLOW
+    assert "--toolset" not in slayer["args"]
+    assert "--flavor" not in slayer["args"]
+    host = {"PATH": "/bin", "SLAYER_MCP_FLAVOR": "sql", "SLAYER_MCP_TOOLSET": "query"}
+    assert slayer_server_env(host) == {"PATH": "/bin"}
+
+
+def test_bench_rules_in_the_system_prompt(tmp_path: Path):
+    rules = "## bench-active-customers\nAn active customer has an ok order in the last 90 days of the period.\n"
+    plain = str(options(tmp_path / "a", profile="sql+python")[1].system_prompt)
+    with_rules = str(options_with_rules(tmp_path / "b", rules=rules).system_prompt)
+    assert with_rules.startswith(plain)
+    assert with_rules.endswith(rules)
+    assert "business rules" in with_rules[len(plain) : -len(rules)].lower()

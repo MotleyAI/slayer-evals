@@ -175,6 +175,7 @@ def make_input(
     motley_url: str = MOTLEY_URL,
     now: dt.date | None = None,
     tool_search: bool = True,
+    toolset: str | None = None,
 ) -> AgentInput:
     """A trial input; the Motley profiles also get a Motley URL and user id."""
     trial = tmp / "trial"
@@ -198,6 +199,7 @@ def make_input(
             transcript_path=trial / "transcript.jsonl",
             now=now,
             tool_search=tool_search,
+            **({"toolset": toolset} if toolset else {}),
             **motley,
         ),
     )

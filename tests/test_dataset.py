@@ -341,3 +341,137 @@ def test_tag_spread_differs_between_groups(built: BuiltDataset, groups: str):
     # Per-group tag tasks only discriminate when groups carry different tags and different numbers of them.
     assert scalar(built.db_path, f"select count(distinct s) from ({groups})") >= 2
     assert scalar(built.db_path, f"select count(distinct len(s)) from ({groups})") >= 2
+
+
+# Tables of the 2.2 to 2.5 tasks: account balances, decoys and the `archive` schema.
+
+MORE_TABLES = ("accounts", "account_balances", "carriers", "shipments")
+ARCHIVE_SHIPMENTS = "archive.shipments"
+
+
+def columns_of(db: Path, schema: str, table: str) -> list[tuple[str, str]]:
+    con = duckdb.connect(str(db), read_only=True)
+    try:
+        got = con.execute(
+            "select column_name, data_type from information_schema.columns "
+            "where table_schema = ? and table_name = ? order by ordinal_position",
+            [schema, table],
+        ).fetchall()
+    finally:
+        con.close()
+    return [tuple(r) for r in got]
+
+
+def test_more_tables_are_deterministic(tmp_path: Path):
+    a = build_database(tmp_path / "a.duckdb", seed=DEFAULT_SEED)
+    b = build_database(tmp_path / "b.duckdb", seed=DEFAULT_SEED)
+    c = build_database(tmp_path / "c.duckdb", seed=DEFAULT_SEED + 1)
+    for t in (*MORE_TABLES, ARCHIVE_SHIPMENTS):
+        assert table_hash(a, t) == table_hash(b, t), t
+    for t in ("account_balances", "shipments", ARCHIVE_SHIPMENTS):
+        assert table_hash(a, t) != table_hash(c, t), t
+
+
+def test_more_tables_have_rows_and_keys(built: BuiltDataset):
+    con = duckdb.connect(str(built.db_path), read_only=True)
+    try:
+        constraints = con.execute(
+            "select schema_name, table_name, constraint_type, constraint_column_names from duckdb_constraints()"
+        ).fetchall()
+    finally:
+        con.close()
+    pks = {(s, t) for s, t, kind, _ in constraints if kind == "PRIMARY KEY"}
+    key_columns = {(s, t): set(c) for s, t, kind, c in constraints if kind == "PRIMARY KEY"}
+    assert key_columns["main", "account_balances"] == {"account_id", "snapshot_date"}
+    fks = {(s, t, tuple(c)) for s, t, kind, c in constraints if kind == "FOREIGN KEY"}
+    for table in MORE_TABLES:
+        assert scalar(built.db_path, f"select count(*) from main.{table}") > 0, table
+        assert ("main", table) in pks, table
+    assert ("archive", "shipments") in pks
+    assert {("main", "accounts", ("customer_id",)), ("main", "account_balances", ("account_id",))} <= fks
+
+
+def test_account_balances_layout(built: BuiltDataset):
+    db = built.db_path
+    assert {"id", "customer_id"} <= {c for c, _ in columns_of(db, "main", "accounts")}
+    assert dict(columns_of(db, "main", "account_balances")) == {
+        "account_id": "INTEGER",
+        "snapshot_date": "DATE",
+        "balance": "DOUBLE",
+    }
+    assert scalar(db, "select count(*) from accounts where customer_id is null") == 0
+    assert scalar(db, "select count(*) from accounts where customer_id not in (select id from customers)") == 0
+    assert scalar(db, "select count(*) from account_balances where snapshot_date <> last_day(snapshot_date)") == 0
+    duplicates = "select 1 from account_balances group by account_id, snapshot_date having count(*) > 1"
+    assert scalar(db, f"select count(*) from ({duplicates})") == 0
+    assert scalar(db, "select count(*) from account_balances where account_id not in (select id from accounts)") == 0
+
+
+def test_one_table_name_in_two_schemas(built: BuiltDataset):
+    db = built.db_path
+    main, archive = columns_of(db, "main", "shipments"), columns_of(db, "archive", "shipments")
+    assert main
+    assert main == archive
+    assert scalar(db, "select count(*) from main.shipments") > 0
+    assert scalar(db, "select count(*) from archive.shipments") > 0
+    shared = "select * from main.shipments intersect select * from archive.shipments"
+    assert scalar(db, f"select count(*) from ({shared})") == 0
+    con = duckdb.connect(str(db), read_only=True)
+    try:
+        archived = con.execute("select table_name from information_schema.tables where table_schema = 'archive'")
+        assert [r[0] for r in archived.fetchall()] == ["shipments"]
+    finally:
+        con.close()
+
+
+ORDERS_2025 = (
+    "select c.region_id, o.customer_id, count(*) as k from orders o join customers c on c.id = o.customer_id "
+    "where year(o.order_date) = 2025 and c.region_id is not null group by 1, 2"
+)
+QUARTER_ENDS = "select distinct snapshot_date as d from account_balances where month(snapshot_date) % 3 = 0"
+MORE_EDGE_CASES = {
+    "third and fourth customers of a region tied on 2025 orders": (
+        f"with ranked as (select region_id, k, row_number() over (partition by region_id order by k desc) as rn "
+        f"from ({ORDERS_2025})) "
+        "select count(*) from (select region_id from ranked where rn in (3, 4) "
+        "group by 1 having count(*) = 2 and min(k) = max(k))"
+    ),
+    "event whose UTC date differs from its Los Angeles date": (
+        "select count(*) from events "
+        "where (event_ts at time zone 'UTC' at time zone 'America/Los_Angeles')::date <> event_ts::date"
+    ),
+    "city with a day without orders in a month in which it has orders": (
+        "select count(*) from (select c.city, c.region_id, date_trunc('month', o.order_date) as m "
+        "from orders o join customers c on c.id = o.customer_id group by 1, 2, 3 "
+        "having count(distinct o.order_date) < day(last_day(min(o.order_date))))"
+    ),
+    "account without a snapshot on a quarter end inside its range": (
+        f"with q as ({QUARTER_ENDS}), "
+        "a as (select account_id, min(snapshot_date) as lo, max(snapshot_date) as hi from account_balances group by 1) "
+        "select count(*) from a join q on q.d between a.lo and a.hi where not exists "
+        "(select 1 from account_balances b where b.account_id = a.account_id and b.snapshot_date = q.d)"
+    ),
+    "quarter in which accounts have more than one snapshot": (
+        "select count(*) from (select account_id, date_trunc('quarter', snapshot_date) from account_balances "
+        "group by 1, 2 having count(*) > 1)"
+    ),
+    "account with a snapshot on a quarter end": (
+        f"select count(*) from account_balances where snapshot_date in ({QUARTER_ENDS})"
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(MORE_EDGE_CASES))
+def test_more_planted_edge_cases_present(built: BuiltDataset, name: str):
+    assert scalar(built.db_path, MORE_EDGE_CASES[name]) >= 1, name
+
+
+def test_balances_differ_between_month_end_and_quarter_end(built: BuiltDataset):
+    # Summing every snapshot of a quarter must differ from the quarter-end balance, or the trap is dead.
+    summed = "select date_trunc('quarter', snapshot_date) as q, sum(balance) as b from account_balances group by 1"
+    at_end = (
+        "select date_trunc('quarter', snapshot_date) as q, sum(balance) as b from account_balances "
+        "where month(snapshot_date) % 3 = 0 group by 1"
+    )
+    differing = f"select count(*) from ({summed}) s join ({at_end}) e using (q) where abs(s.b - e.b) > 0.005"
+    assert scalar(built.db_path, differing) >= 1

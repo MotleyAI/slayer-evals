@@ -89,6 +89,45 @@ def test_truth_write_keeps_every_datasets_snapshots(tmp_path: Path, built: Built
     assert main(["truth", *args]) == 0
 
 
+def test_truth_skips_lookups(tmp_path: Path, built: BuiltDataset):
+    td = _tasks(tmp_path)
+    (td / "explore").mkdir()
+    write_task(
+        td / "explore",
+        {
+            "id": "e-credit-field",
+            "covers": ["C26"],
+            "prompt": "Which field holds how much a customer may owe us?",
+            "lookup": {"kind": "field", "reference": "customers.credit"},
+        },
+    )
+    args = ["--tasks-dir", str(td), "--dataset-dir", str(built.dir.parent)]
+    assert main(["truth", "--write", *args]) == 0
+    assert sorted(p.name for p in (td / "truth").glob("*.json")) == ["a.json"]
+    assert main(["truth", *args]) == 0
+    (td / "truth" / "e-credit-field.json").write_text('{"columns": [], "rows": []}')
+    assert main(["truth", *args]) != 0
+
+
+def test_truth_allows_a_many_rows_task_its_size(
+    tmp_path: Path, built: BuiltDataset, capsys: pytest.CaptureFixture[str]
+):
+    td = _tasks(tmp_path)
+    many = {
+        "covers": ["Q4"],
+        "prompt": "ANSWER 7",
+        "truth_sql": "select id as v from orders order by id limit 25",
+        "slayer_query": SLAYER_QUERY,
+        "compare": {"values": ["v"]},
+    }
+    write_task(td, {"id": "marked", **many, "many_rows": True})
+    write_task(td, {"id": "unmarked", **many})
+    assert main(["truth", "--write", "--tasks-dir", str(td), "--dataset-dir", str(built.dir.parent)]) == 0
+    warnings = [x for x in capsys.readouterr().err.splitlines() if "truth has" in x]
+    assert len(warnings) == 1
+    assert "unmarked" in warnings[0]
+
+
 def test_run_suites_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     seen: list[RunConfig] = []
 
@@ -100,6 +139,45 @@ def test_run_suites_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     assert main(["run", "--api-key-auth", "--suites", "jaffle,trap"]) == 0
     assert main(["run", "--api-key-auth"]) == 0
     assert [c.suites for c in seen] == [["jaffle", "trap"], []]
+
+
+def test_run_split_and_toolset_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seen: list[RunConfig] = []
+
+    def fake_run(cfg: RunConfig, environ: Any = None) -> Path:
+        seen.append(cfg)
+        return tmp_path
+
+    monkeypatch.setattr(cli_module, "run_benchmark", fake_run)
+    assert main(["run", "--api-key-auth", "--split", "holdout", "--toolset", "query"]) == 0
+    assert main(["run", "--api-key-auth", "--split", "tune", "--toolset", "all", "--suites", "memory,explore"]) == 0
+    assert main(["run", "--api-key-auth", "--rows", "C21"]) == 0
+    assert [(c.split, c.toolset) for c in seen] == [("holdout", "query"), ("tune", "all"), ("all", None)]
+    assert seen[1].suites == ["memory", "explore"]
+    assert seen[2].rows == ["C21"]
+
+
+@pytest.mark.parametrize(
+    "flag, value, accepted",
+    [("--toolset", "minimal", ("all", "query")), ("--split", "test", ("tune", "holdout", "all"))],
+)
+def test_run_rejects_an_unknown_toolset_or_split(
+    capsys: pytest.CaptureFixture[str], flag: str, value: str, accepted: tuple[str, ...]
+):
+    with pytest.raises(SystemExit):
+        main(["run", "--api-key-auth", flag, value])
+    err = capsys.readouterr().err
+    assert flag in err
+    for name in accepted:
+        assert name in err, name
+
+
+def test_run_help_lists_the_new_suites_split_and_toolset(capsys: pytest.CaptureFixture[str]):
+    with pytest.raises(SystemExit):
+        main(["run", "--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+    for text in ("memory", "explore", "--split", "tune", "holdout", "--toolset"):
+        assert text in help_text, text
 
 
 def test_run_tool_search_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

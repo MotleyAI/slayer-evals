@@ -15,6 +15,7 @@ from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import pytest
 from mcp import Client
 
@@ -298,6 +299,49 @@ def test_seed_jaffle_trial_with_its_database(
     assert trial_seed["argv"][-6:] == ["--user-id", uid, "--store", env["store_dir"], "--db", str(built_jaffle.db_path)]
     assert Path(env["db_path"]).name == DATASET_SPECS["jaffle"].db_file
     assert env.get("business_rules") is None
+
+
+def test_seed_receives_the_file_holding_both_schemas(
+    tmp_path: Path, built: BuiltDataset, agent_state: Path, motley: FakeMotley
+):
+    archived = {
+        "query": {"population": "shipments", "metrics": [{"metric": "count(shipments.*)", "alias": "v"}]},
+        "data_source": "archive",
+    }
+    td = tasks_dir_with(tmp_path, task_doc("q8-archive", "Q8", slayer_query=archived))
+    run_dir = run_benchmark(motley_config(tmp_path, built, td, motley), environ=ENV)
+    (r,) = results(run_dir)
+    uid = motley_user_id(run_dir, trial_stem(r.task_id, r.profile, r.model, r.trial))
+    (trial_seed,) = [s for s in seed_calls(tmp_path / "seeds") if s["user_id"] == uid]
+    (rec,) = recorded_runs(agent_state)
+    assert trial_seed["argv"][-6:] == [
+        "--user-id",
+        uid,
+        "--store",
+        rec["input"]["env"]["store_dir"],
+        "--db",
+        str(built.db_path),
+    ]
+    con = duckdb.connect(trial_seed["db"], read_only=True)
+    try:
+        tables = con.execute(
+            "select table_schema, table_name from information_schema.tables where table_name = 'shipments'"
+        ).fetchall()
+    finally:
+        con.close()
+    assert sorted(tables) == [("archive", "shipments"), ("main", "shipments")]
+    assert rec["datasources"] == ["archive", "bench"]
+
+
+def test_memory_task_gets_no_rules_text_in_motley(
+    tmp_path: Path, built: BuiltDataset, agent_state: Path, motley: FakeMotley
+):
+    td = tasks_dir_with(tmp_path, task_doc("m-rule", "C25", naive_sql="select 8.0 as v"))
+    run_dir = run_benchmark(motley_config(tmp_path, built, td, motley, profiles=["motley", "sql+python"]), environ=ENV)
+    assert len(results(run_dir)) == 2
+    rules = {rec["input"]["profile"]: rec["input"]["env"].get("business_rules") for rec in recorded_runs(agent_state)}
+    assert rules["motley"] is None
+    assert rules["sql+python"]
 
 
 def test_seed_failure_ends_the_trial(tmp_path: Path, built: BuiltDataset, agent_state: Path, motley: FakeMotley):
