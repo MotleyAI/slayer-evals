@@ -824,7 +824,7 @@ def test_split_combines_with_other_filters():
 
 def test_unknown_split_refused():
     with pytest.raises(ValidationError):
-        RunConfig(split="test")
+        RunConfig(split="test")  # pyright: ignore[reportArgumentType] - an unknown split on purpose
 
 
 def test_select_by_the_newer_suites_and_rows():
@@ -838,8 +838,9 @@ def test_select_by_the_newer_suites_and_rows():
     assert [t.id for t in select_tasks(tasks, RunConfig(suites=["explore"]))] == ["x-1"]
     assert [t.id for t in select_tasks(tasks, RunConfig(rows=["C21"]))] == ["e", "f"]
     assert [t.id for t in select_tasks(tasks, RunConfig(rows=["C26", "C25"]))] == ["m-1", "m-2", "x-1"]
+    uncovered = RunConfig(rows=["C17"])
     with pytest.raises(ValueError, match="C17"):
-        select_tasks(tasks, RunConfig(rows=["C17"]))
+        select_tasks(tasks, uncovered)
 
 
 def test_split_filter_run(tmp_path: Path, built: BuiltDataset, env: Path):
@@ -1047,7 +1048,7 @@ def test_toolset_all_is_passed_as_given(tmp_path: Path, built: BuiltDataset, env
 
 def test_unknown_toolset_refused():
     with pytest.raises(ValidationError) as exc:
-        RunConfig(toolset="minimal")
+        RunConfig(toolset="minimal")  # pyright: ignore[reportArgumentType] - an unknown toolset on purpose
     assert "all" in str(exc.value)
     assert "query" in str(exc.value)
 

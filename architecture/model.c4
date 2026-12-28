@@ -73,5 +73,6 @@ model {
     runner -> report
     runner -> tasks
     tasks -> core
+    tasks -> grading
   }
 }

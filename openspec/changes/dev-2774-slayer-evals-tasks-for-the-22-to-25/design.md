@@ -12,7 +12,7 @@ See proposal.md for the motivation. Constraints that shape the design:
 - `results/baseline/` is a run of the 94 older tasks on SLayer 1.8.5. Its report must stay the current renderer's
   output for its files.
 - Principles that apply: 1, 2, 5, 6, 7. Principles 5 and 7 are reworded (decisions 3 and 13). The model
-  (`architecture/model.c4`) does not change: no new node and no new import arrow.
+  (`architecture/model.c4`) gains one import arrow, `tasks -> grading` (decision 44), and no new node.
 
 ## Goals / Non-Goals
 
@@ -43,7 +43,7 @@ Ids, covers and suite. The spec deltas state what each must ask; prompts and SQL
 | 6 | `q30-after-quarter-past-nine` | Q30 | capability |
 | 7 | `q26-events-beside-regions` | Q26 | capability |
 | 8 | `c-cities-above-aov` | Q17, Q5 | combo |
-| 9 | `c-region-customer-aov` | Q17, Q3 | combo |
+| 9 | `c-region-customer-aov` | Q17, Q15 | combo |
 | 10 | `c-orders-above-region-avg` | Q1, Q5 | combo |
 | 11 | `c-first-order-cohorts` | Q5, Q12 | combo |
 | 12 | `c-ok-aov-beside-revenue` | Q25, Q17 | combo |
@@ -102,8 +102,8 @@ Run during planning on the built bench store, through the in-process MCP server.
   (with the spine bounded by a filter or a `date_range`), 17, 19, 20, 22, 24, 34.
 - Task 9 works spelled out (`avg(sum(…, partition_by=plus(orders.customer_id)) / count(…, partition_by=plus(…)))`).
   With the saved metric named inside the aggregate, `avg(orders.aov, partition_by=plus(orders.customer_id))` raised
-  `PartitionKeyError` and `avg(AGG(orders.aov, partition_by=…))` raised `AggArgumentError`. The spelling that uses
-  `aov` is still to be found; Q17's marker needs it.
+  `PartitionKeyError` and `avg(AGG(orders.aov, partition_by=…))` raised `AggArgumentError`. Task 9 works as two
+  stages; no single-stage spelling uses `aov`.
 - Task 24 works as dimensions plus the filter
   `sum(orders.amount, partition_by=customers.city) = max(sum(orders.amount, partition_by=customers.city), partition_by=[])`.
   `distinct_dimension_values: false` rejects a filter that reads a metric.
@@ -196,6 +196,8 @@ Run during planning on the built bench store, through the in-process MCP server.
 42. **`many_rows` marks the exemption from the 20-row truth limit**; such a truth has 21 to 1,000 rows, the raw-SQL
     tool's cap; its reference sets a limit, and a truncated reference fails the proof. (codex)
 43. **A lookup's existence is checked in the proof**, on the built store; loading checks only the form. (codex)
+44. **`tasks` imports `grading`** for the table comparison of the reference proofs. Weighed: this arrow, moving the
+    comparison into `core`, keeping the proof rules in the tests. (user)
 
 ## Risks / Trade-offs
 

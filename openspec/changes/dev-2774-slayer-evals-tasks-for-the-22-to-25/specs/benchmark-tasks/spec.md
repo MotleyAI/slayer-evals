@@ -269,8 +269,8 @@ The committed `bench` task set SHALL hold, each as its own task:
 - a saved metric used in a filter and in the order; a saved metric inside an aggregate over a finer grain; rows
   compared with an aggregate of their group; a cohort taken from each customer's first order; an aggregate restricted
   to some rows next to an unrestricted one; a metric that reads another metric's alias and a rank that reads that one;
-  a top N per group ordered by two keys, on data with a tie at the cut; a saved metric with a relative partition used
-  at two grains (naming it in `uses_saved`); an average over inner periods with the empty ones counted as 0, as a
+  a top N per group ordered by two keys, on data with a tie at the cut; a saved metric that divides a total by the
+  total of its period, used by period and one other grouping (naming it in `uses_saved`); an average over inner periods with the empty ones counted as 0, as a
   `missing_inner_periods` trap; two aggregates over the same inner period totals; and a saved query with a
   placeholder, run for a given value, with `uses_saved` and `requires_args: [variables]`;
 - a run of consecutive periods across an empty period (Q14 with C20); two facts per period across a period where one

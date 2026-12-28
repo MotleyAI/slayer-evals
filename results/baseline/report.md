@@ -17,7 +17,7 @@
 | Motley MCP | http://localhost:8100/api/v1/mcp/ |
 | MCP server info | motley 1.30.0 |
 
-A trial passes when its answer is **correct** (the submitted table matches the truth) and is a **single query**'s result (the own result of one SLayer query or one SQL statement matches the truth, with no combining or post-processing). The flag columns count trials that used Python, used raw SQL, used SLayer SQL, edited datasets, hit query errors or ran several queries; they do not affect passing.
+A trial passes when its answer is **correct** (the submitted table matches the truth) and is a **single query**'s result (the own result of one SLayer query or one SQL statement matches the truth, with no combining or post-processing). The flag columns count trials that used Python, used raw SQL, used SLayer SQL, wrote a join themselves, edited datasets, hit query errors or ran several queries; they do not affect passing.
 
 ## Results by suite
 
@@ -198,35 +198,46 @@ Yann's nao-vs-Motley questions over the Jaffle Shop database. Several depend on 
 
 A task counts under every row it covers, so a multi-row task adds to several rows.
 
-| Row | Feature | Tasks | Trials | Correct / single query / both | Python | Raw SQL | SLayer SQL | Dataset edits | Query errors | Several queries |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Q1 | Coarser grain in the same query | 4 | 4 | 4 / 4 / 4 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q2 | Arithmetic across grains | 9 | 9 | 9 / 9 / 9 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q3 | Re-aggregation | 1 | 1 | 0 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q4 | Transforms / time shift | 11 | 11 | 11 / 11 / 11 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q5 | Calculated dimensions, filters, order | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 2 |
-| Q6 | Fields from many models, fan-out safe | 7 | 7 | 7 / 6 / 6 | 0 | 0 | 0 | 0 | 0 | 2 |
-| Q7 | Deep composition | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q8 | Population inference | 4 | 4 | 4 / 4 / 4 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q9 | No silently wrong numbers | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q10 | Filters across one-to-many joins | 4 | 4 | 4 / 4 / 4 | 0 | 1 | 0 | 0 | 0 | 0 |
-| Q11 | Rolling time windows | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q12 | Aggregates as arguments | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q13 | Order by what you don't show | 2 | 2 | 2 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q14 | Ranking and streaks | 4 | 4 | 4 / 3 / 3 | 0 | 0 | 0 | 0 | 1 | 1 |
-| Q15 | Multi-stage queries | 3 | 3 | 3 / 3 / 3 | 0 | 0 | 0 | 0 | 1 | 2 |
-| Q16 | Inline model extension | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q17 | Saved measures that compose | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q18 | Time-bucket safety | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 1 | 0 |
-| Q19 | Agent & API surface | not covered |  |  |  |  |  |  |  |  |
-| Q20 | Relative & typed filters | 3 | 3 | 3 / 3 / 3 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q21 | Calendar expressions | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q22 | Nested source data | not covered |  |  |  |  |  |  |  |  |
-| Q23 | Saved queries & refinement | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q24 | Nested / hierarchical results | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q25 | Explicit aggregate locality | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q26 | Metrics without a join path | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q27 | List columns | 15 | 15 | 15 / 15 / 15 | 0 | 0 | 0 | 0 | 1 | 2 |
+| Row | Feature | Tasks | Trials | Correct / single query / both | Python | Raw SQL | SLayer SQL | Written join | Dataset edits | Query errors | Several queries |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Q1 | Coarser grain in the same query | 4 | 4 | 4 / 4 / 4 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q2 | Arithmetic across grains | 9 | 9 | 9 / 9 / 9 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q3 | Re-aggregation | 1 | 1 | 0 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q4 | Transforms / time shift | 11 | 11 | 11 / 11 / 11 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q5 | Calculated dimensions, filters, order | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| Q6 | Fields from many models, fan-out safe | 7 | 7 | 7 / 6 / 6 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| Q7 | Deep composition | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q8 | Population inference | 4 | 4 | 4 / 4 / 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q9 | No silently wrong numbers | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q10 | Filters across one-to-many joins | 4 | 4 | 4 / 4 / 4 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
+| Q11 | Rolling time windows | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q12 | Aggregates as arguments | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q13 | Order by what you don't show | 2 | 2 | 2 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q14 | Ranking and streaks | 4 | 4 | 4 / 3 / 3 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
+| Q15 | Multi-stage queries | 3 | 3 | 3 / 3 / 3 | 0 | 0 | 0 | 0 | 0 | 1 | 2 |
+| Q16 | Inline model extension | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q17 | Saved measures that compose | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q18 | Time-bucket safety | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |
+| Q19 | Agent & API surface | not covered |  |  |  |  |  |  |  |  |  |
+| Q20 | Relative & typed filters | 3 | 3 | 3 / 3 / 3 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q21 | Calendar expressions | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q22 | Nested source data | not covered |  |  |  |  |  |  |  |  |  |
+| Q23 | Saved queries & refinement | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q24 | Nested / hierarchical results | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q25 | Explicit aggregate locality | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q26 | Metrics without a join path | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q27 | List columns | 15 | 15 | 15 / 15 / 15 | 0 | 0 | 0 | 0 | 0 | 1 | 2 |
+| Q28 | Semantic SQL as a query language | not covered |  |  |  |  |  |  |  |  |  |
+| Q29 | Set queries and explicit joins | 0 | 0 |  |  |  |  |  |  |  |  |
+| Q30 | Time zones and time of day | 0 | 0 |  |  |  |  |  |  |  |  |
+| Q31 | Queries by concept (ontologies) | not covered |  |  |  |  |  |  |  |  |  |
+| C14 | Custom calendars & granularities | 0 | 0 |  |  |  |  |  |  |  |  |
+| C17 | Drill-down to records | 0 | 0 |  |  |  |  |  |  |  |  |
+| C19 | Shared time axis across facts | 0 | 0 |  |  |  |  |  |  |  |  |
+| C20 | Gap filling / time spine | 0 | 0 |  |  |  |  |  |  |  |  |
+| C21 | Semi-additive measures | 0 | 0 |  |  |  |  |  |  |  |  |
+| C25 | Agent memories | 0 | 0 |  |  |  |  |  |  |  |  |
+| C26 | Smart retrieval | 0 | 0 |  |  |  |  |  |  |  |  |
 
 | Task | Suite | Covers | Trials | Correct / single query / both | pass^1 | Tokens | Turns | Calls | Help reads | Argument errors | Failed queries | First correct |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -327,35 +338,46 @@ A task counts under every row it covers, so a multi-row task adds to several row
 
 A task counts under every row it covers, so a multi-row task adds to several rows.
 
-| Row | Feature | Tasks | Trials | Correct / single query / both | Python | Raw SQL | SLayer SQL | Dataset edits | Query errors | Several queries |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Q1 | Coarser grain in the same query | 4 | 4 | 4 / 4 / 4 | 0 | 0 | 0 | 0 | 0 | 2 |
-| Q2 | Arithmetic across grains | 9 | 9 | 9 / 9 / 9 | 0 | 1 | 0 | 0 | 0 | 1 |
-| Q3 | Re-aggregation | 1 | 1 | 0 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q4 | Transforms / time shift | 11 | 11 | 11 / 10 / 10 | 0 | 1 | 0 | 0 | 1 | 1 |
-| Q5 | Calculated dimensions, filters, order | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 2 |
-| Q6 | Fields from many models, fan-out safe | 7 | 7 | 7 / 6 / 6 | 0 | 0 | 0 | 0 | 0 | 2 |
-| Q7 | Deep composition | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q8 | Population inference | 4 | 4 | 4 / 4 / 4 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q9 | No silently wrong numbers | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q10 | Filters across one-to-many joins | 4 | 4 | 4 / 4 / 4 | 0 | 0 | 0 | 0 | 0 | 2 |
-| Q11 | Rolling time windows | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q12 | Aggregates as arguments | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q13 | Order by what you don't show | 2 | 2 | 2 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q14 | Ranking and streaks | 4 | 4 | 4 / 3 / 3 | 0 | 0 | 0 | 0 | 1 | 1 |
-| Q15 | Multi-stage queries | 3 | 3 | 3 / 3 / 3 | 0 | 0 | 0 | 0 | 1 | 1 |
-| Q16 | Inline model extension | 2 | 2 | 2 / 2 / 2 | 0 | 1 | 0 | 0 | 0 | 0 |
-| Q17 | Saved measures that compose | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q18 | Time-bucket safety | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 1 | 0 |
-| Q19 | Agent & API surface | not covered |  |  |  |  |  |  |  |  |
-| Q20 | Relative & typed filters | 3 | 3 | 3 / 3 / 3 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q21 | Calendar expressions | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q22 | Nested source data | not covered |  |  |  |  |  |  |  |  |
-| Q23 | Saved queries & refinement | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 1 | 2 |
-| Q24 | Nested / hierarchical results | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q25 | Explicit aggregate locality | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q26 | Metrics without a join path | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q27 | List columns | 15 | 15 | 15 / 15 / 15 | 0 | 0 | 0 | 0 | 1 | 3 |
+| Row | Feature | Tasks | Trials | Correct / single query / both | Python | Raw SQL | SLayer SQL | Written join | Dataset edits | Query errors | Several queries |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Q1 | Coarser grain in the same query | 4 | 4 | 4 / 4 / 4 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| Q2 | Arithmetic across grains | 9 | 9 | 9 / 9 / 9 | 0 | 1 | 0 | 0 | 0 | 0 | 1 |
+| Q3 | Re-aggregation | 1 | 1 | 0 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q4 | Transforms / time shift | 11 | 11 | 11 / 10 / 10 | 0 | 1 | 0 | 0 | 0 | 1 | 1 |
+| Q5 | Calculated dimensions, filters, order | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| Q6 | Fields from many models, fan-out safe | 7 | 7 | 7 / 6 / 6 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| Q7 | Deep composition | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q8 | Population inference | 4 | 4 | 4 / 4 / 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q9 | No silently wrong numbers | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q10 | Filters across one-to-many joins | 4 | 4 | 4 / 4 / 4 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| Q11 | Rolling time windows | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q12 | Aggregates as arguments | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q13 | Order by what you don't show | 2 | 2 | 2 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q14 | Ranking and streaks | 4 | 4 | 4 / 3 / 3 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
+| Q15 | Multi-stage queries | 3 | 3 | 3 / 3 / 3 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
+| Q16 | Inline model extension | 2 | 2 | 2 / 2 / 2 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
+| Q17 | Saved measures that compose | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q18 | Time-bucket safety | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |
+| Q19 | Agent & API surface | not covered |  |  |  |  |  |  |  |  |  |
+| Q20 | Relative & typed filters | 3 | 3 | 3 / 3 / 3 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q21 | Calendar expressions | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q22 | Nested source data | not covered |  |  |  |  |  |  |  |  |  |
+| Q23 | Saved queries & refinement | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 1 | 2 |
+| Q24 | Nested / hierarchical results | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q25 | Explicit aggregate locality | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q26 | Metrics without a join path | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q27 | List columns | 15 | 15 | 15 / 15 / 15 | 0 | 0 | 0 | 0 | 0 | 1 | 3 |
+| Q28 | Semantic SQL as a query language | not covered |  |  |  |  |  |  |  |  |  |
+| Q29 | Set queries and explicit joins | 0 | 0 |  |  |  |  |  |  |  |  |
+| Q30 | Time zones and time of day | 0 | 0 |  |  |  |  |  |  |  |  |
+| Q31 | Queries by concept (ontologies) | not covered |  |  |  |  |  |  |  |  |  |
+| C14 | Custom calendars & granularities | 0 | 0 |  |  |  |  |  |  |  |  |
+| C17 | Drill-down to records | 0 | 0 |  |  |  |  |  |  |  |  |
+| C19 | Shared time axis across facts | 0 | 0 |  |  |  |  |  |  |  |  |
+| C20 | Gap filling / time spine | 0 | 0 |  |  |  |  |  |  |  |  |
+| C21 | Semi-additive measures | 0 | 0 |  |  |  |  |  |  |  |  |
+| C25 | Agent memories | 0 | 0 |  |  |  |  |  |  |  |  |
+| C26 | Smart retrieval | 0 | 0 |  |  |  |  |  |  |  |  |
 
 | Task | Suite | Covers | Trials | Correct / single query / both | pass^1 | Tokens | Turns | Calls | Help reads | Argument errors | Failed queries | First correct |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -456,35 +478,46 @@ A task counts under every row it covers, so a multi-row task adds to several row
 
 A task counts under every row it covers, so a multi-row task adds to several rows.
 
-| Row | Feature | Tasks | Trials | Correct / single query / both | Python | Raw SQL | SLayer SQL | Dataset edits | Query errors | Several queries |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Q1 | Coarser grain in the same query | 4 | 4 | 4 / 4 / 4 | 0 | 4 | 0 | 0 | 1 | 4 |
-| Q2 | Arithmetic across grains | 9 | 9 | 9 / 6 / 6 | 0 | 9 | 0 | 0 | 7 | 9 |
-| Q3 | Re-aggregation | 1 | 1 | 0 / 0 / 0 | 0 | 1 | 0 | 0 | 0 | 1 |
-| Q4 | Transforms / time shift | 11 | 11 | 10 / 6 / 6 | 0 | 10 | 0 | 0 | 5 | 10 |
-| Q5 | Calculated dimensions, filters, order | 2 | 2 | 2 / 2 / 2 | 0 | 2 | 0 | 0 | 1 | 2 |
-| Q6 | Fields from many models, fan-out safe | 7 | 7 | 7 / 6 / 6 | 0 | 7 | 0 | 0 | 0 | 7 |
-| Q7 | Deep composition | 1 | 1 | 1 / 1 / 1 | 0 | 1 | 0 | 0 | 1 | 1 |
-| Q8 | Population inference | 4 | 4 | 4 / 4 / 4 | 0 | 4 | 0 | 0 | 0 | 4 |
-| Q9 | No silently wrong numbers | 1 | 1 | 1 / 1 / 1 | 0 | 1 | 0 | 0 | 0 | 1 |
-| Q10 | Filters across one-to-many joins | 4 | 4 | 4 / 4 / 4 | 0 | 4 | 0 | 0 | 0 | 4 |
-| Q11 | Rolling time windows | 2 | 2 | 2 / 2 / 2 | 0 | 2 | 0 | 0 | 1 | 2 |
-| Q12 | Aggregates as arguments | 2 | 2 | 2 / 2 / 2 | 0 | 2 | 0 | 0 | 0 | 2 |
-| Q13 | Order by what you don't show | 2 | 2 | 2 / 0 / 0 | 0 | 2 | 0 | 0 | 0 | 2 |
-| Q14 | Ranking and streaks | 4 | 4 | 3 / 0 / 0 | 0 | 4 | 0 | 0 | 1 | 4 |
-| Q15 | Multi-stage queries | 3 | 3 | 2 / 2 / 2 | 0 | 3 | 0 | 0 | 1 | 3 |
-| Q16 | Inline model extension | 2 | 2 | 2 / 2 / 2 | 0 | 2 | 0 | 0 | 1 | 2 |
-| Q17 | Saved measures that compose | 2 | 2 | 2 / 2 / 2 | 0 | 2 | 0 | 0 | 2 | 2 |
-| Q18 | Time-bucket safety | 1 | 1 | 0 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q19 | Agent & API surface | not covered |  |  |  |  |  |  |  |  |
-| Q20 | Relative & typed filters | 3 | 3 | 3 / 2 / 2 | 0 | 3 | 0 | 0 | 1 | 3 |
-| Q21 | Calendar expressions | 2 | 2 | 2 / 2 / 2 | 0 | 2 | 0 | 0 | 1 | 2 |
-| Q22 | Nested source data | not covered |  |  |  |  |  |  |  |  |
-| Q23 | Saved queries & refinement | 2 | 2 | 0 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q24 | Nested / hierarchical results | 2 | 2 | 2 / 0 / 0 | 0 | 2 | 0 | 0 | 1 | 2 |
-| Q25 | Explicit aggregate locality | 1 | 1 | 1 / 1 / 1 | 0 | 1 | 0 | 0 | 0 | 1 |
-| Q26 | Metrics without a join path | 1 | 1 | 1 / 1 / 1 | 0 | 1 | 0 | 0 | 1 | 1 |
-| Q27 | List columns | 16 | 16 | 14 / 12 / 12 | 0 | 16 | 0 | 0 | 3 | 16 |
+| Row | Feature | Tasks | Trials | Correct / single query / both | Python | Raw SQL | SLayer SQL | Written join | Dataset edits | Query errors | Several queries |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Q1 | Coarser grain in the same query | 4 | 4 | 4 / 4 / 4 | 0 | 4 | 0 | 0 | 0 | 1 | 4 |
+| Q2 | Arithmetic across grains | 9 | 9 | 9 / 6 / 6 | 0 | 9 | 0 | 0 | 0 | 7 | 9 |
+| Q3 | Re-aggregation | 1 | 1 | 0 / 0 / 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 |
+| Q4 | Transforms / time shift | 11 | 11 | 10 / 6 / 6 | 0 | 10 | 0 | 0 | 0 | 5 | 10 |
+| Q5 | Calculated dimensions, filters, order | 2 | 2 | 2 / 2 / 2 | 0 | 2 | 0 | 0 | 0 | 1 | 2 |
+| Q6 | Fields from many models, fan-out safe | 7 | 7 | 7 / 6 / 6 | 0 | 7 | 0 | 0 | 0 | 0 | 7 |
+| Q7 | Deep composition | 1 | 1 | 1 / 1 / 1 | 0 | 1 | 0 | 0 | 0 | 1 | 1 |
+| Q8 | Population inference | 4 | 4 | 4 / 4 / 4 | 0 | 4 | 0 | 0 | 0 | 0 | 4 |
+| Q9 | No silently wrong numbers | 1 | 1 | 1 / 1 / 1 | 0 | 1 | 0 | 0 | 0 | 0 | 1 |
+| Q10 | Filters across one-to-many joins | 4 | 4 | 4 / 4 / 4 | 0 | 4 | 0 | 0 | 0 | 0 | 4 |
+| Q11 | Rolling time windows | 2 | 2 | 2 / 2 / 2 | 0 | 2 | 0 | 0 | 0 | 1 | 2 |
+| Q12 | Aggregates as arguments | 2 | 2 | 2 / 2 / 2 | 0 | 2 | 0 | 0 | 0 | 0 | 2 |
+| Q13 | Order by what you don't show | 2 | 2 | 2 / 0 / 0 | 0 | 2 | 0 | 0 | 0 | 0 | 2 |
+| Q14 | Ranking and streaks | 4 | 4 | 3 / 0 / 0 | 0 | 4 | 0 | 0 | 0 | 1 | 4 |
+| Q15 | Multi-stage queries | 3 | 3 | 2 / 2 / 2 | 0 | 3 | 0 | 0 | 0 | 1 | 3 |
+| Q16 | Inline model extension | 2 | 2 | 2 / 2 / 2 | 0 | 2 | 0 | 0 | 0 | 1 | 2 |
+| Q17 | Saved measures that compose | 2 | 2 | 2 / 2 / 2 | 0 | 2 | 0 | 0 | 0 | 2 | 2 |
+| Q18 | Time-bucket safety | 1 | 1 | 0 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q19 | Agent & API surface | not covered |  |  |  |  |  |  |  |  |  |
+| Q20 | Relative & typed filters | 3 | 3 | 3 / 2 / 2 | 0 | 3 | 0 | 0 | 0 | 1 | 3 |
+| Q21 | Calendar expressions | 2 | 2 | 2 / 2 / 2 | 0 | 2 | 0 | 0 | 0 | 1 | 2 |
+| Q22 | Nested source data | not covered |  |  |  |  |  |  |  |  |  |
+| Q23 | Saved queries & refinement | 2 | 2 | 0 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q24 | Nested / hierarchical results | 2 | 2 | 2 / 0 / 0 | 0 | 2 | 0 | 0 | 0 | 1 | 2 |
+| Q25 | Explicit aggregate locality | 1 | 1 | 1 / 1 / 1 | 0 | 1 | 0 | 0 | 0 | 0 | 1 |
+| Q26 | Metrics without a join path | 1 | 1 | 1 / 1 / 1 | 0 | 1 | 0 | 0 | 0 | 1 | 1 |
+| Q27 | List columns | 16 | 16 | 14 / 12 / 12 | 0 | 16 | 0 | 0 | 0 | 3 | 16 |
+| Q28 | Semantic SQL as a query language | not covered |  |  |  |  |  |  |  |  |  |
+| Q29 | Set queries and explicit joins | 0 | 0 |  |  |  |  |  |  |  |  |
+| Q30 | Time zones and time of day | 0 | 0 |  |  |  |  |  |  |  |  |
+| Q31 | Queries by concept (ontologies) | not covered |  |  |  |  |  |  |  |  |  |
+| C14 | Custom calendars & granularities | 0 | 0 |  |  |  |  |  |  |  |  |
+| C17 | Drill-down to records | 0 | 0 |  |  |  |  |  |  |  |  |
+| C19 | Shared time axis across facts | 0 | 0 |  |  |  |  |  |  |  |  |
+| C20 | Gap filling / time spine | 0 | 0 |  |  |  |  |  |  |  |  |
+| C21 | Semi-additive measures | 0 | 0 |  |  |  |  |  |  |  |  |
+| C25 | Agent memories | 0 | 0 |  |  |  |  |  |  |  |  |
+| C26 | Smart retrieval | 0 | 0 |  |  |  |  |  |  |  |  |
 
 | Task | Suite | Covers | Trials | Correct / single query / both | pass^1 | Tokens | Turns | Calls | Help reads | Argument errors | Failed queries | First correct |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -588,35 +621,46 @@ Motley's `query` cannot run a saved query by name with `refine` yet (DEV-2260); 
 
 A task counts under every row it covers, so a multi-row task adds to several rows.
 
-| Row | Feature | Tasks | Trials | Correct / single query / both | Python | Raw SQL | SLayer SQL | Dataset edits | Query errors | Several queries |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Q1 | Coarser grain in the same query | 4 | 4 | 4 / 4 / 4 | 0 | 0 | 0 | 0 | 0 | 2 |
-| Q2 | Arithmetic across grains | 9 | 9 | 9 / 9 / 9 | 0 | 0 | 0 | 0 | 1 | 3 |
-| Q3 | Re-aggregation | 1 | 1 | 0 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q4 | Transforms / time shift | 11 | 11 | 11 / 10 / 10 | 0 | 0 | 0 | 0 | 0 | 2 |
-| Q5 | Calculated dimensions, filters, order | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 2 |
-| Q6 | Fields from many models, fan-out safe | 7 | 7 | 7 / 6 / 6 | 0 | 0 | 0 | 0 | 0 | 4 |
-| Q7 | Deep composition | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q8 | Population inference | 4 | 4 | 4 / 3 / 3 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q9 | No silently wrong numbers | 0 | 0 |  |  |  |  |  |  |  |
-| Q10 | Filters across one-to-many joins | 4 | 4 | 4 / 4 / 4 | 0 | 0 | 0 | 0 | 1 | 3 |
-| Q11 | Rolling time windows | 2 | 2 | 2 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q12 | Aggregates as arguments | 2 | 2 | 2 / 2 / 2 | 0 | 1 | 0 | 0 | 0 | 2 |
-| Q13 | Order by what you don't show | 2 | 2 | 2 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q14 | Ranking and streaks | 4 | 4 | 4 / 1 / 1 | 0 | 0 | 0 | 0 | 1 | 2 |
-| Q15 | Multi-stage queries | 3 | 3 | 3 / 1 / 1 | 0 | 0 | 0 | 0 | 1 | 3 |
-| Q16 | Inline model extension | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q17 | Saved measures that compose | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q18 | Time-bucket safety | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 1 | 0 |
-| Q19 | Agent & API surface | not covered |  |  |  |  |  |  |  |  |
-| Q20 | Relative & typed filters | 3 | 3 | 3 / 3 / 3 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q21 | Calendar expressions | 2 | 2 | 2 / 2 / 2 | 0 | 1 | 0 | 0 | 1 | 1 |
-| Q22 | Nested source data | not covered |  |  |  |  |  |  |  |  |
-| Q23 | Saved queries & refinement | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q24 | Nested / hierarchical results | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q25 | Explicit aggregate locality | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q26 | Metrics without a join path | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q27 | List columns | 15 | 15 | 15 / 14 / 14 | 0 | 0 | 0 | 0 | 3 | 10 |
+| Row | Feature | Tasks | Trials | Correct / single query / both | Python | Raw SQL | SLayer SQL | Written join | Dataset edits | Query errors | Several queries |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Q1 | Coarser grain in the same query | 4 | 4 | 4 / 4 / 4 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| Q2 | Arithmetic across grains | 9 | 9 | 9 / 9 / 9 | 0 | 0 | 0 | 0 | 0 | 1 | 3 |
+| Q3 | Re-aggregation | 1 | 1 | 0 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q4 | Transforms / time shift | 11 | 11 | 11 / 10 / 10 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| Q5 | Calculated dimensions, filters, order | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| Q6 | Fields from many models, fan-out safe | 7 | 7 | 7 / 6 / 6 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
+| Q7 | Deep composition | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q8 | Population inference | 4 | 4 | 4 / 3 / 3 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q9 | No silently wrong numbers | 0 | 0 |  |  |  |  |  |  |  |  |
+| Q10 | Filters across one-to-many joins | 4 | 4 | 4 / 4 / 4 | 0 | 0 | 0 | 0 | 0 | 1 | 3 |
+| Q11 | Rolling time windows | 2 | 2 | 2 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q12 | Aggregates as arguments | 2 | 2 | 2 / 2 / 2 | 0 | 1 | 0 | 0 | 0 | 0 | 2 |
+| Q13 | Order by what you don't show | 2 | 2 | 2 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q14 | Ranking and streaks | 4 | 4 | 4 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 1 | 2 |
+| Q15 | Multi-stage queries | 3 | 3 | 3 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 1 | 3 |
+| Q16 | Inline model extension | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q17 | Saved measures that compose | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q18 | Time-bucket safety | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |
+| Q19 | Agent & API surface | not covered |  |  |  |  |  |  |  |  |  |
+| Q20 | Relative & typed filters | 3 | 3 | 3 / 3 / 3 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q21 | Calendar expressions | 2 | 2 | 2 / 2 / 2 | 0 | 1 | 0 | 0 | 0 | 1 | 1 |
+| Q22 | Nested source data | not covered |  |  |  |  |  |  |  |  |  |
+| Q23 | Saved queries & refinement | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q24 | Nested / hierarchical results | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q25 | Explicit aggregate locality | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q26 | Metrics without a join path | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q27 | List columns | 15 | 15 | 15 / 14 / 14 | 0 | 0 | 0 | 0 | 0 | 3 | 10 |
+| Q28 | Semantic SQL as a query language | not covered |  |  |  |  |  |  |  |  |  |
+| Q29 | Set queries and explicit joins | 0 | 0 |  |  |  |  |  |  |  |  |
+| Q30 | Time zones and time of day | 0 | 0 |  |  |  |  |  |  |  |  |
+| Q31 | Queries by concept (ontologies) | not covered |  |  |  |  |  |  |  |  |  |
+| C14 | Custom calendars & granularities | 0 | 0 |  |  |  |  |  |  |  |  |
+| C17 | Drill-down to records | 0 | 0 |  |  |  |  |  |  |  |  |
+| C19 | Shared time axis across facts | 0 | 0 |  |  |  |  |  |  |  |  |
+| C20 | Gap filling / time spine | 0 | 0 |  |  |  |  |  |  |  |  |
+| C21 | Semi-additive measures | 0 | 0 |  |  |  |  |  |  |  |  |
+| C25 | Agent memories | 0 | 0 |  |  |  |  |  |  |  |  |
+| C26 | Smart retrieval | 0 | 0 |  |  |  |  |  |  |  |  |
 
 | Task | Suite | Covers | Trials | Correct / single query / both | pass^1 | Tokens | Turns | Calls | Help reads | Argument errors | Failed queries | First correct |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -718,35 +762,46 @@ Motley's `query` cannot run a saved query by name with `refine` yet (DEV-2260); 
 
 A task counts under every row it covers, so a multi-row task adds to several rows.
 
-| Row | Feature | Tasks | Trials | Correct / single query / both | Python | Raw SQL | SLayer SQL | Dataset edits | Query errors | Several queries |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Q1 | Coarser grain in the same query | 4 | 4 | 4 / 4 / 4 | 0 | 0 | 0 | 0 | 0 | 3 |
-| Q2 | Arithmetic across grains | 9 | 9 | 9 / 7 / 7 | 1 | 1 | 0 | 0 | 0 | 4 |
-| Q3 | Re-aggregation | 1 | 1 | 0 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q4 | Transforms / time shift | 11 | 11 | 11 / 8 / 8 | 1 | 0 | 0 | 0 | 1 | 1 |
-| Q5 | Calculated dimensions, filters, order | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 2 |
-| Q6 | Fields from many models, fan-out safe | 7 | 7 | 7 / 6 / 6 | 0 | 0 | 0 | 0 | 0 | 5 |
-| Q7 | Deep composition | 1 | 1 | 1 / 0 / 0 | 1 | 0 | 0 | 0 | 0 | 0 |
-| Q8 | Population inference | 4 | 4 | 4 / 3 / 3 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q9 | No silently wrong numbers | 0 | 0 |  |  |  |  |  |  |  |
-| Q10 | Filters across one-to-many joins | 4 | 4 | 4 / 3 / 3 | 0 | 0 | 0 | 0 | 0 | 2 |
-| Q11 | Rolling time windows | 2 | 2 | 2 / 1 / 1 | 1 | 0 | 0 | 0 | 0 | 0 |
-| Q12 | Aggregates as arguments | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 2 |
-| Q13 | Order by what you don't show | 2 | 2 | 2 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q14 | Ranking and streaks | 4 | 4 | 4 / 2 / 2 | 0 | 0 | 0 | 0 | 1 | 2 |
-| Q15 | Multi-stage queries | 3 | 3 | 3 / 2 / 2 | 0 | 0 | 0 | 0 | 1 | 2 |
-| Q16 | Inline model extension | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q17 | Saved measures that compose | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q18 | Time-bucket safety | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 1 | 0 |
-| Q19 | Agent & API surface | not covered |  |  |  |  |  |  |  |  |
-| Q20 | Relative & typed filters | 3 | 3 | 3 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q21 | Calendar expressions | 2 | 2 | 2 / 2 / 2 | 0 | 2 | 0 | 0 | 0 | 0 |
-| Q22 | Nested source data | not covered |  |  |  |  |  |  |  |  |
-| Q23 | Saved queries & refinement | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q24 | Nested / hierarchical results | 2 | 2 | 2 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q25 | Explicit aggregate locality | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Q26 | Metrics without a join path | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Q27 | List columns | 15 | 15 | 15 / 13 / 13 | 0 | 0 | 0 | 0 | 1 | 10 |
+| Row | Feature | Tasks | Trials | Correct / single query / both | Python | Raw SQL | SLayer SQL | Written join | Dataset edits | Query errors | Several queries |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Q1 | Coarser grain in the same query | 4 | 4 | 4 / 4 / 4 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
+| Q2 | Arithmetic across grains | 9 | 9 | 9 / 7 / 7 | 1 | 1 | 0 | 0 | 0 | 0 | 4 |
+| Q3 | Re-aggregation | 1 | 1 | 0 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q4 | Transforms / time shift | 11 | 11 | 11 / 8 / 8 | 1 | 0 | 0 | 0 | 0 | 1 | 1 |
+| Q5 | Calculated dimensions, filters, order | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| Q6 | Fields from many models, fan-out safe | 7 | 7 | 7 / 6 / 6 | 0 | 0 | 0 | 0 | 0 | 0 | 5 |
+| Q7 | Deep composition | 1 | 1 | 1 / 0 / 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q8 | Population inference | 4 | 4 | 4 / 3 / 3 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q9 | No silently wrong numbers | 0 | 0 |  |  |  |  |  |  |  |  |
+| Q10 | Filters across one-to-many joins | 4 | 4 | 4 / 3 / 3 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| Q11 | Rolling time windows | 2 | 2 | 2 / 1 / 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q12 | Aggregates as arguments | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| Q13 | Order by what you don't show | 2 | 2 | 2 / 0 / 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q14 | Ranking and streaks | 4 | 4 | 4 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 1 | 2 |
+| Q15 | Multi-stage queries | 3 | 3 | 3 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 1 | 2 |
+| Q16 | Inline model extension | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q17 | Saved measures that compose | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q18 | Time-bucket safety | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |
+| Q19 | Agent & API surface | not covered |  |  |  |  |  |  |  |  |  |
+| Q20 | Relative & typed filters | 3 | 3 | 3 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q21 | Calendar expressions | 2 | 2 | 2 / 2 / 2 | 0 | 2 | 0 | 0 | 0 | 0 | 0 |
+| Q22 | Nested source data | not covered |  |  |  |  |  |  |  |  |  |
+| Q23 | Saved queries & refinement | 2 | 2 | 2 / 2 / 2 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q24 | Nested / hierarchical results | 2 | 2 | 2 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q25 | Explicit aggregate locality | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Q26 | Metrics without a join path | 1 | 1 | 1 / 1 / 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Q27 | List columns | 15 | 15 | 15 / 13 / 13 | 0 | 0 | 0 | 0 | 0 | 1 | 10 |
+| Q28 | Semantic SQL as a query language | not covered |  |  |  |  |  |  |  |  |  |
+| Q29 | Set queries and explicit joins | 0 | 0 |  |  |  |  |  |  |  |  |
+| Q30 | Time zones and time of day | 0 | 0 |  |  |  |  |  |  |  |  |
+| Q31 | Queries by concept (ontologies) | not covered |  |  |  |  |  |  |  |  |  |
+| C14 | Custom calendars & granularities | 0 | 0 |  |  |  |  |  |  |  |  |
+| C17 | Drill-down to records | 0 | 0 |  |  |  |  |  |  |  |  |
+| C19 | Shared time axis across facts | 0 | 0 |  |  |  |  |  |  |  |  |
+| C20 | Gap filling / time spine | 0 | 0 |  |  |  |  |  |  |  |  |
+| C21 | Semi-additive measures | 0 | 0 |  |  |  |  |  |  |  |  |
+| C25 | Agent memories | 0 | 0 |  |  |  |  |  |  |  |  |
+| C26 | Smart retrieval | 0 | 0 |  |  |  |  |  |  |  |  |
 
 | Task | Suite | Covers | Trials | Correct / single query / both | pass^1 | Tokens | Turns | Calls | Help reads | Argument errors | Failed queries | First correct |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

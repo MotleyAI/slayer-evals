@@ -1,0 +1,8 @@
+# Query-backed dataset (a saved query): revenue of one customer tier, the tier given as a variable.
+name: tier_revenue
+source_queries:
+- population: orders
+  dimensions: [customers.tier]
+  metrics: [{metric: sum(orders.amount), alias: revenue}]
+  filters: ["customers.tier = '{tier}'"]
+query_variables: {tier: bronze}

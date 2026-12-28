@@ -1,0 +1,17 @@
+id: q29-returned-after-order
+covers: [Q29]
+prompt: >-
+  Take the orders placed in January 2025 by gold-tier customers of the West region. For each such order, show the
+  order id and the total amount that the same customer returned on or after the order's date (returns dated on or
+  after the order date). Leave out orders whose customer returned nothing from that date on.
+truth_sql: |
+  select o.id, sum(r.amount) as returned
+  from orders o
+  join customers c on c.id = o.customer_id
+  join regions g on g.id = c.region_id
+  join returns r on r.customer_id = o.customer_id and r.return_date >= o.order_date
+  where c.tier = 'gold' and g.name = 'West'
+    and o.order_date >= date '2025-01-01' and o.order_date < date '2025-02-01'
+  group by 1
+slayer_query: {"query": {"population": {"dataset": "orders", "alias": "o", "joins": [{"type": "inner", "dataset": "returns", "alias": "r", "on": "r.customer_id = o.customer_id and r.return_date >= o.order_date"}]}, "dimensions": ["o.id"], "metrics": [{"metric": "sum(r.amount)", "alias": "returned"}], "filters": ["o.order_date in '2025-01'", "o.customers.tier = 'gold'", "o.customers.regions.name = 'West'"]}}
+compare: {keys: [id], values: [returned]}

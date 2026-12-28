@@ -1,5 +1,6 @@
 id: q7-cumulative-change
 covers: [Q7]
+holdout: true
 prompt: >-
   For each month of 2025, take the change in revenue from the previous month (this month minus the previous month,
   where January is compared with December 2024) and show the running sum of those changes since January 2025.

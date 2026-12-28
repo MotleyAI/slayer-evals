@@ -1,0 +1,14 @@
+id: t-aov-per-category
+covers: [Q17, fan_out]
+prompt: >-
+  For each product category, what is the average order value (revenue divided by the number of orders) of the orders
+  that contain at least one item of that category? An order with several items of one category is still a single order of that category.
+truth_sql: |
+  with oc as (select distinct i.order_id, p.category from order_items i join products p on p.id = i.product_id)
+  select oc.category, sum(o.amount) / count(*) as aov from oc join orders o on o.id = oc.order_id group by 1
+slayer_query: {"query": {"population": "order_items", "dimensions": ["products.category"], "metrics": [{"metric": "orders.aov", "alias": "aov"}]}}
+naive_sql: |
+  select p.category, sum(o.amount) / count(*) as aov
+  from order_items i join products p on p.id = i.product_id join orders o on o.id = i.order_id
+  group by 1
+compare: {keys: [category], values: [aov]}

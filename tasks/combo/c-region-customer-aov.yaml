@@ -1,0 +1,13 @@
+id: c-region-customer-aov
+covers: [Q17, Q15]
+prompt: >-
+  Compute each customer's average order value (their revenue divided by their number of orders). Then show, for each
+  region, the average of those per-customer values over its customers that have orders. Customers with no known
+  region form their own group.
+truth_sql: |
+  with a as (select customer_id, sum(amount) / count(*) as aov from orders where customer_id is not null group by 1)
+  select r.name as region, avg(a.aov) as avg_customer_aov
+  from a join customers c on c.id = a.customer_id left join regions r on r.id = c.region_id
+  group by 1
+slayer_query: {"query": [{"name": "per_customer", "population": "orders", "dimensions": ["orders.customer_id", "customers.regions.name"], "metrics": [{"metric": "orders.aov", "alias": "customer_aov"}], "filters": ["orders.customer_id is not null"]}, {"population": "per_customer", "dimensions": ["per_customer.customers__regions__name"], "metrics": [{"metric": "avg(per_customer.customer_aov)", "alias": "avg_customer_aov"}]}]}
+compare: {keys: [region], values: [avg_customer_aov]}

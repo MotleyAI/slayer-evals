@@ -38,9 +38,9 @@ def _sort_key(row: list[Any]) -> list[tuple[int, Any]]:
     return [(0, "") if v is None else (1, v) if isinstance(v, (int, float)) else (2, str(v)) for v in row]
 
 
-def _run(con: duckdb.DuckDBPyConnection, task: Task) -> Table:
+def _run(con: duckdb.DuckDBPyConnection, task: Task, truth_sql: str) -> Table:
     try:
-        cur = con.execute(task.truth_sql)
+        cur = con.execute(truth_sql)
         columns = [d[0] for d in cur.description or []]
         rows = [[json_value(v) for v in r] for r in cur.fetchall()]
     except duckdb.Error as exc:
@@ -71,9 +71,10 @@ def compute_truth(task: Task, db_path: Path) -> Table:
 
 
 def compute_truths(tasks: list[Task], db_path: Path) -> dict[str, Table]:
+    """The truth of every question; a lookup has none."""
     con = duckdb.connect(str(db_path), read_only=True)
     try:
-        return {t.id: _run(con, t) for t in tasks}
+        return {t.id: _run(con, t, t.truth_sql) for t in tasks if t.truth_sql is not None}
     finally:
         con.close()
 

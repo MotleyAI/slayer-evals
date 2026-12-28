@@ -1,0 +1,11 @@
+id: c-orders-above-region-avg
+covers: [Q1, Q5]
+holdout: true
+prompt: >-
+  For each region, how many orders have an amount above the average order amount of that region? Orders whose
+  customer has no known region form their own group.
+truth_sql: |
+  with o as (select region, amount, avg(amount) over (partition by region) as region_avg from orders_flat)
+  select region, count(*) as orders_above from o where amount > region_avg group by 1
+slayer_query: {"query": {"population": "orders", "dimensions": ["customers.regions.name"], "metrics": [{"metric": "count(orders.*)", "alias": "orders_above"}], "filters": ["orders.amount > avg(orders.amount, partition_by=customers.regions.name)"]}}
+compare: {keys: [region], values: [orders_above]}

@@ -489,8 +489,9 @@ def test_trial_env_toolset_round_trip(tmp_path: Path):
     assert make_input(tmp_path / "a").env.toolset is None
     env = make_input(tmp_path / "b", toolset="query").env
     assert TrialEnv.model_validate_json(env.model_dump_json()).toolset == "query"
+    unknown = {**env.model_dump(), "toolset": "minimal"}
     with pytest.raises(ValidationError):
-        TrialEnv.model_validate({**env.model_dump(), "toolset": "minimal"})
+        TrialEnv.model_validate(unknown)
 
 
 def test_written_join_flag_round_trip():

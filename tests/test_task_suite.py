@@ -626,7 +626,7 @@ NEW_TASKS = {
     "q30-after-quarter-past-nine": ["Q30"],
     "q26-events-beside-regions": ["Q26"],
     "c-cities-above-aov": ["Q17", "Q5"],
-    "c-region-customer-aov": ["Q17", "Q3"],
+    "c-region-customer-aov": ["Q17", "Q15"],
     "c-orders-above-region-avg": ["Q1", "Q5"],
     "c-first-order-cohorts": ["Q5", "Q12"],
     "c-ok-aov-beside-revenue": ["Q25", "Q17"],

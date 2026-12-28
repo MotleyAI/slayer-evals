@@ -1,0 +1,12 @@
+id: c17-top-city-orders
+covers: [C17]
+prompt: >-
+  Find the city with the highest total revenue (the sum of order amounts; a city name that occurs in two regions is two
+  cities), and list its five largest orders: order id and amount, largest first.
+truth_sql: |
+  with c as (select region, city, sum(amount) as revenue from orders_flat where city is not null group by 1, 2),
+       top as (select region, city from c order by revenue desc limit 1)
+  select o.id, o.amount from orders_flat o join top t on o.city = t.city and o.region is not distinct from t.region
+  order by o.amount desc limit 5
+slayer_query: {"query": {"population": "orders", "dimensions": ["orders.id", "orders.amount"], "filters": ["sum(orders.amount, partition_by=[customers.regions.name, customers.city]) = max(sum(orders.amount, partition_by=[customers.regions.name, customers.city]), partition_by=[])"], "order": [{"field": "orders.amount", "direction": "desc"}], "limit": 5}}
+compare: {keys: [id], values: [amount], ordered: true}

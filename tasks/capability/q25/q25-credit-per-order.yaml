@@ -1,5 +1,6 @@
 id: q25-credit-per-order
 covers: [Q25]
+holdout: true
 prompt: >-
   Across all orders that have a customer, what is the average of the ordering customer's credit limit, taken over the
   orders (so a customer with many orders weighs more)?

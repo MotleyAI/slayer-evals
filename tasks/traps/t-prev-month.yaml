@@ -1,5 +1,6 @@
 id: t-prev-month
 covers: [Q4, filter_before_window]
+holdout: true
 prompt: >-
   For each month of the first quarter of 2025, show the revenue (the sum of order amounts) and the revenue of the month
   before it.

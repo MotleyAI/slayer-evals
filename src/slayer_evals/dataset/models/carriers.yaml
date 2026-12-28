@@ -1,0 +1,8 @@
+name: carriers
+source: carriers
+primary_key:
+- id
+fields:
+- {name: id, datatype: Float}
+- {name: name}
+- {name: country}

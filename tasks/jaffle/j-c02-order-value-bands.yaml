@@ -1,5 +1,6 @@
 id: j-c02-order-value-bands
 dataset: jaffle
+holdout: true
 prompt: >-
   Bucket 2025 orders by pre-tax order value into under $5, $5 to $10, $10 to $20 and $20 or more. How many orders fall
   in each band, and what share of 2025 sales does each band bring in? Answer with one row per band, labelled exactly

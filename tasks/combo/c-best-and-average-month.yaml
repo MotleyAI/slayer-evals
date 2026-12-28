@@ -1,0 +1,12 @@
+id: c-best-and-average-month
+covers: [Q3, Q7]
+prompt: >-
+  For each region, take its revenue (the sum of order amounts) in every calendar month in which it had orders, and
+  show the highest of those monthly revenues and their average. Orders whose customer has no known region form their
+  own group.
+truth_sql: |
+  with m as (select region, date_trunc('month', order_date) as month, sum(amount) as revenue
+             from orders_flat group by 1, 2)
+  select region, max(revenue) as best_month, avg(revenue) as avg_month from m group by 1
+slayer_query: {"query": {"population": "orders", "dimensions": ["customers.regions.name"], "metrics": [{"metric": "max(sum(orders.amount, partition_by=plus(date_trunc('month', orders.order_date))))", "alias": "best_month"}, {"metric": "avg(sum(orders.amount, partition_by=plus(date_trunc('month', orders.order_date))))", "alias": "avg_month"}]}}
+compare: {keys: [region], values: [best_month, avg_month]}

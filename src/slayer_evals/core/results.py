@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from slayer_evals.core.datasets import Dataset
+from slayer_evals.core.profiles import Toolset
 from slayer_evals.core.trace import EndReason, Profile, Usage
 
 StruggleSignal = Literal["help_before_query", "repeated_error", "assembled_answer", "long_exploration"]
@@ -21,6 +22,8 @@ class TraceFlags(BaseModel):
     raw_sql: bool = False
     # A SLayer `query` with a top-level `sql` statement; not raw SQL.
     slayer_sql: bool = False
+    # A `query` call that writes a join itself, in a statement or in a population.
+    written_join: bool = False
     edited_models: bool = False
     query_errors: bool = False
     several_queries: bool = False
@@ -64,6 +67,8 @@ class TrialResult(BaseModel):
     # Absent in result lines written before datasets existed.
     dataset: Dataset = "bench"
     covers: list[str]
+    # None: the line was written before the split existed.
+    holdout: bool | None = None
     profile: Profile
     model: str
     trial: int
@@ -106,4 +111,5 @@ class RunMetadata(BaseModel):
     motley_url: str | None = None
     motley_server_info: str | None = None
     tool_search: bool = True
+    toolset: Toolset | None = None
     surfaces: list[ServedSurface] = Field(default_factory=list)

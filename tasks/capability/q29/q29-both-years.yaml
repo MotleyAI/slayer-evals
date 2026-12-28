@@ -1,0 +1,14 @@
+id: q29-both-years
+covers: [Q29]
+holdout: true
+prompt: >-
+  Which gold-tier customers of the West region placed at least one order in 2024 and also at least one order in 2025?
+  List their customer ids.
+truth_sql: |
+  select o.customer_id from orders o join customers c on c.id = o.customer_id join regions g on g.id = c.region_id
+  where c.tier = 'gold' and g.name = 'West' and o.order_date >= date '2024-01-01' and o.order_date < date '2025-01-01'
+  intersect
+  select o.customer_id from orders o join customers c on c.id = o.customer_id join regions g on g.id = c.region_id
+  where c.tier = 'gold' and g.name = 'West' and o.order_date >= date '2025-01-01' and o.order_date < date '2026-01-01'
+slayer_query: {"sql": "SELECT customer_id FROM orders WHERE customers.tier = 'gold' AND customers.regions.name = 'West' AND order_date >= DATE '2024-01-01' AND order_date < DATE '2025-01-01' INTERSECT SELECT customer_id FROM orders WHERE customers.tier = 'gold' AND customers.regions.name = 'West' AND order_date >= DATE '2025-01-01' AND order_date < DATE '2026-01-01'"}
+compare: {keys: [customer_id]}

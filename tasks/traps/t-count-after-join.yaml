@@ -1,5 +1,6 @@
 id: t-count-after-join
 covers: [Q10, count_after_join]
+holdout: true
 prompt: >-
   For each customer tier, how many customers have at least one order with status 'bad'?
 truth_sql: |

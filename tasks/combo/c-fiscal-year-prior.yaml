@@ -1,0 +1,13 @@
+id: c-fiscal-year-prior
+covers: [C14, Q4]
+holdout: true
+prompt: >-
+  Our fiscal year runs from 1 April to 31 March. For each fiscal year with orders, show its first day, its revenue
+  (the sum of order amounts) and the revenue of the fiscal year before it (empty for the first one).
+truth_sql: |
+  with f as (select cast(date_trunc('year', order_date - interval 3 month) + interval 3 month as date) as fiscal_year,
+                    sum(amount) as revenue
+             from orders group by 1)
+  select fiscal_year, revenue, lag(revenue) over (order by fiscal_year) as prior_revenue from f
+slayer_query: {"query": {"population": "orders", "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}, {"metric": "time_shift(sum(orders.amount), -1, 'fiscal_year')", "alias": "prior_revenue"}], "time_dimensions": [{"field": "orders.order_date", "granularity": "fiscal_year"}]}}
+compare: {keys: [fiscal_year], values: [revenue, prior_revenue]}

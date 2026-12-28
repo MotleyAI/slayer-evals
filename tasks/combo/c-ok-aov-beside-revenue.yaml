@@ -1,0 +1,13 @@
+id: c-ok-aov-beside-revenue
+covers: [Q25, Q17]
+holdout: true
+prompt: >-
+  For each region, show the revenue of all its orders (the sum of order amounts), and beside it the average order
+  value (revenue divided by the number of orders) computed over its orders with status 'ok' only. Orders whose
+  customer has no known region form their own group.
+truth_sql: |
+  select region, sum(amount) as revenue,
+         sum(amount) filter (where status = 'ok') / count(*) filter (where status = 'ok') as ok_aov
+  from orders_flat group by 1
+slayer_query: {"query": {"population": "orders", "dimensions": ["customers.regions.name"], "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}, {"metric": "orders.aov FILTER (WHERE orders.status = 'ok')", "alias": "ok_aov"}]}}
+compare: {keys: [region], values: [revenue, ok_aov]}

@@ -1,5 +1,6 @@
 id: j-q12-best-unit-margin
 dataset: jaffle
+holdout: true
 prompt: >-
   Using supply costs, which product has the highest gross margin per unit sold? Answer with one row per product: the
   product name, its gross margin per unit in dollars and that margin as a fraction of its price.

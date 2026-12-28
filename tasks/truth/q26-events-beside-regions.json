@@ -1,0 +1,34 @@
+{
+ "columns": [
+  "region",
+  "customers",
+  "events"
+ ],
+ "rows": [
+  [
+   null,
+   1,
+   605
+  ],
+  [
+   "East",
+   44,
+   605
+  ],
+  [
+   "North",
+   59,
+   605
+  ],
+  [
+   "South",
+   65,
+   605
+  ],
+  [
+   "West",
+   33,
+   605
+  ]
+ ]
+}

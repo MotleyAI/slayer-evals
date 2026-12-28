@@ -1,0 +1,28 @@
+{
+ "columns": [
+  "region",
+  "orders_above"
+ ],
+ "rows": [
+  [
+   null,
+   7
+  ],
+  [
+   "East",
+   413
+  ],
+  [
+   "North",
+   584
+  ],
+  [
+   "South",
+   592
+  ],
+  [
+   "West",
+   298
+  ]
+ ]
+}

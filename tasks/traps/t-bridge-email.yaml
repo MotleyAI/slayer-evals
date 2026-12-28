@@ -1,5 +1,6 @@
 id: t-bridge-email
 covers: [Q10, bridge]
+holdout: true
 prompt: >-
   For each region, what is the revenue (the sum of order amounts) from customers who are members of at least one email
   campaign?

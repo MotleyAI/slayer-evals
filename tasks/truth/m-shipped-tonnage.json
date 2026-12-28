@@ -1,0 +1,28 @@
+{
+ "columns": [
+  "carrier",
+  "shipped_tonnage"
+ ],
+ "rows": [
+  [
+   "Alpine Freight",
+   3.2543
+  ],
+  [
+   "Nordpost",
+   4.2511
+  ],
+  [
+   "Own Fleet",
+   1.5029999999999997
+  ],
+  [
+   "Tejo Express",
+   2.8444000000000007
+  ],
+  [
+   "Via Appia Cargo",
+   1.8294000000000006
+  ]
+ ]
+}

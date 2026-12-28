@@ -1,0 +1,12 @@
+name: account_balances
+source: account_balances
+primary_key:
+- account_id
+- snapshot_date
+fields:
+- {name: account_id, datatype: Float}
+- {name: snapshot_date, datatype: Date}
+- {name: balance, datatype: Float}
+relationships:
+- {to: accounts, from_columns: [account_id], to_columns: [id], cardinality: many_to_one}
+default_time_dimension: snapshot_date

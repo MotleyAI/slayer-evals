@@ -1,0 +1,18 @@
+id: t-la-hours
+covers: [Q30, utc_bucketing]
+holdout: true
+prompt: >-
+  Event timestamps are recorded in UTC. Our Los Angeles office wants the events of 1 March 2025 as that day ran on
+  its own clock (America/Los_Angeles): for each Los Angeles hour of that day with at least one event, show the hour
+  and the number of events.
+truth_sql: |
+  with e as (select date_trunc('hour', timezone('America/Los_Angeles', timezone('UTC', event_ts))) as hour from events)
+  select hour, count(*) as events from e
+  where hour >= timestamp '2025-03-01 00:00:00' and hour < timestamp '2025-03-02 00:00:00'
+  group by 1
+slayer_query: {"query": {"population": "events", "time_zone": "America/Los_Angeles", "metrics": [{"metric": "count(events.*)", "alias": "events"}], "time_dimensions": [{"field": "events.event_ts", "granularity": "hour", "date_range": ["2025-03-01", "2025-03-01"]}], "limit": 30}}
+naive_sql: |
+  select date_trunc('hour', event_ts) as hour, count(*) as events from events
+  where event_ts >= timestamp '2025-03-01 00:00:00' and event_ts < timestamp '2025-03-02 00:00:00'
+  group by 1
+compare: {keys: [hour], values: [events]}

@@ -4,18 +4,24 @@ from slayer_evals.tasks.loading import TRUTH_DIR, TaskFormatError, load_task, lo
 from slayer_evals.tasks.proofs import (
     ProofError,
     ReferenceResult,
+    lookup_problems,
     missing_markers,
+    reference_problems,
     run_naive,
     run_references,
     saved_definitions,
 )
 from slayer_evals.tasks.suite import (
     MAX_TRUTH_ROWS,
+    PRIVATE_TERMS,
     PROMPT_DENY_LIST,
     ROW_MARKERS,
     SUITE_DIRS,
     check_coverage,
+    check_explore_prompts,
+    check_holdout,
     check_layout,
+    check_private_terms,
     check_prompts,
     check_truth_sizes,
 )
@@ -31,6 +37,7 @@ from slayer_evals.tasks.truth import (
 
 __all__ = [
     "MAX_TRUTH_ROWS",
+    "PRIVATE_TERMS",
     "PROMPT_DENY_LIST",
     "ROW_MARKERS",
     "SUITE_DIRS",
@@ -41,7 +48,10 @@ __all__ = [
     "TaskFormatError",
     "TruthError",
     "check_coverage",
+    "check_explore_prompts",
+    "check_holdout",
     "check_layout",
+    "check_private_terms",
     "check_prompts",
     "check_snapshots",
     "check_truth_sizes",
@@ -50,7 +60,9 @@ __all__ = [
     "load_snapshots",
     "load_task",
     "load_tasks",
+    "lookup_problems",
     "missing_markers",
+    "reference_problems",
     "run_naive",
     "run_references",
     "saved_definitions",

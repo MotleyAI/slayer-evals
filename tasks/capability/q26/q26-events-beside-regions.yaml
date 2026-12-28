@@ -1,0 +1,21 @@
+id: q26-events-beside-regions
+covers: [Q26]
+prompt: >-
+  For each region, show the number of its customers, and next to it the total number of events we recorded. Customers
+  with no known region form their own group.
+truth_sql: |
+  select r.name as region, count(*) as customers, (select count(*) from events) as events
+  from customers c left join regions r on r.id = c.region_id
+  group by 1
+slayer_query: {"query": {"population": "customers", "metrics": [{"metric": "count(customers.*)", "alias": "customers"}, {"metric": "count(events.*)", "alias": "events"}], "dimensions": ["regions.name"]}}
+compare: {keys: [region], values: [customers, events]}
+expect:
+  warning: unrelated_dataset
+  message_any: [unrelated, "not related", "no relationship", "not linked", "no link", "not connected", "not tied",
+                "not attribut", "not broken down", "cannot be split", "can't be split", "same value", "same total",
+                "same number", "same for every", "same in every", "repeat", "overall", "grand total", "whole"]
+  answer: match
+xfail:
+  issue: DEV-1951
+  reason: Motley's query drops result warnings
+  profiles: [motley, motley+python]

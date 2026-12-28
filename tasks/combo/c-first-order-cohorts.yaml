@@ -1,0 +1,12 @@
+id: c-first-order-cohorts
+covers: [Q5, Q12]
+prompt: >-
+  Group customers by the calendar quarter of their first order, and show for each such quarter the total revenue (the
+  sum of order amounts) of all orders ever placed by the customers whose first order fell in it. Leave out orders
+  without a customer.
+truth_sql: |
+  with f as (select customer_id, date_trunc('quarter', min(order_date))::date as cohort
+             from orders where customer_id is not null group by 1)
+  select f.cohort, sum(o.amount) as revenue from orders o join f using (customer_id) group by 1
+slayer_query: {"query": {"population": "orders", "dimensions": [{"field": "date_trunc('quarter', min(orders.order_date, partition_by=orders.customer_id))", "alias": "cohort"}], "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}], "filters": ["orders.customer_id is not null"]}}
+compare: {keys: [cohort], values: [revenue]}

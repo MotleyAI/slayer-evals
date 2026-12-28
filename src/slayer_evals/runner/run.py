@@ -38,12 +38,13 @@ from slayer_evals.core import (
     ServedSurface,
     Table,
     Task,
+    Toolset,
     Trace,
     TrialEnv,
     TrialResult,
     trial_stem,
 )
-from slayer_evals.dataset import STORE_DIR, BuiltDataset, build_datasets, jaffle_rules, load_datasets
+from slayer_evals.dataset import STORE_DIR, BuiltDataset, bench_rules, build_datasets, jaffle_rules, load_datasets
 from slayer_evals.grading import grade, trial_measures
 from slayer_evals.report import write_report
 from slayer_evals.runner.auth import CREDENTIAL_VARS, resolve_auth
@@ -268,8 +269,23 @@ class Combo:
 
     @property
     def auto_fails(self) -> bool:
-        """A task naming saved SLayer definitions fails in raw SQL without running an agent."""
-        return bool(self.task.uses_saved) and PROFILE_SPECS[self.profile].surface == "sql"
+        """A task naming saved SLayer definitions, or a lookup of a saved metric, fails in raw SQL without running
+        an agent."""
+        metric_lookup = self.task.lookup is not None and self.task.lookup.kind == "metric"
+        return (bool(self.task.uses_saved) or metric_lookup) and self.raw_sql
+
+    @property
+    def raw_sql(self) -> bool:
+        return PROFILE_SPECS[self.profile].surface == "sql"
+
+    @property
+    def business_rules(self) -> str | None:
+        """The plain-text rules of the task's database, for raw SQL on a `jaffle` or a `memory` task."""
+        if not self.raw_sql:
+            return None
+        if self.task.dataset == "jaffle":
+            return jaffle_rules()
+        return bench_rules() if self.task.suite == "memory" else None
 
     @property
     def motley(self) -> bool:
@@ -305,7 +321,6 @@ class Runner:
 
     async def _run_agent(self, combo: Combo, trial_dir: Path, user_id: str | None) -> tuple[AgentOutcome, float]:
         dataset = combo.task.dataset
-        raw_sql = PROFILE_SPECS[combo.profile].surface == "sql"
         env = TrialEnv(
             trial_dir=trial_dir,
             store_dir=trial_dir / STORE_DIR,
@@ -317,9 +332,10 @@ class Runner:
             transcript_path=trial_dir / TRANSCRIPT_FILE,
             motley_url=self.cfg.motley_url if user_id else None,
             motley_user_id=user_id,
-            business_rules=jaffle_rules() if dataset == "jaffle" and raw_sql else None,
+            business_rules=combo.business_rules,
             now=combo.task.now,
             tool_search=self.cfg.tool_search,
+            toolset=self.cfg.toolset,
         )
         inp = AgentInput(prompt=combo.task.agent_prompt, profile=combo.profile, env=env)
         spec = TrialSpec(agent=self.cfg.agent, model=combo.model, input=inp)
@@ -394,13 +410,15 @@ class Runner:
         else:
             outcome, elapsed = await self._run_isolated(combo, stem)
         task = combo.task
-        truth = self.truths[task.id]
+        # A lookup has no truth.
+        truth = self.truths.get(task.id)
         verdict = grade(task, truth, outcome.submission, outcome.trace)
         (self.run_dir / "traces" / f"{stem}.json").write_text(outcome.trace.model_dump_json(indent=1) + "\n")
         result = TrialResult(
             task_id=task.id,
             dataset=task.dataset,
             covers=task.covers,
+            holdout=task.holdout,
             profile=combo.profile,
             model=combo.model,
             trial=trial,
@@ -431,13 +449,15 @@ class Runner:
         await asyncio.gather(*jobs)
 
 
-async def probe_slayer(command: list[str], built: BuiltDataset, profiles: Sequence[Profile]) -> ServerProbe:
-    """Start the SLayer server `profiles` share on a throwaway store copy, with no pinned clock; `initialize` it and
-    list its tools. Fails naming `profiles` and the end of the server's error output."""
+async def probe_slayer(
+    command: list[str], built: BuiltDataset, profiles: Sequence[Profile], toolset: Toolset | None = None
+) -> ServerProbe:
+    """Start the SLayer server `profiles` share on a throwaway store copy, with the run's toolset and no pinned clock;
+    `initialize` it and list its tools. Fails naming `profiles` and the end of the server's error output."""
     with tempfile.TemporaryDirectory(prefix="slayer-evals-probe-") as tmp:
         shutil.copy2(built.db_path, Path(tmp) / built.db_path.name)
         shutil.copytree(built.store_dir, Path(tmp) / STORE_DIR)
-        argv = slayer_server_argv(command, Path(tmp) / STORE_DIR, profiles[0])
+        argv = slayer_server_argv(command, Path(tmp) / STORE_DIR, profiles[0], toolset)
         params = StdioServerParameters(command=argv[0], args=argv[1:], env=slayer_server_env(os.environ), cwd=tmp)
         errlog_path = Path(tmp) / "stderr.log"
         try:
@@ -476,12 +496,12 @@ async def bench_probe(profile: Profile) -> ServerProbe:
 
 
 async def probe_slayers(
-    command: list[str], built: BuiltDataset, profiles: Sequence[Profile]
+    command: list[str], built: BuiltDataset, profiles: Sequence[Profile], toolset: Toolset | None = None
 ) -> dict[Profile, ServerProbe]:
     """One probe per distinct SLayer server command the selected profiles use, keyed by each profile it serves."""
     out: dict[Profile, ServerProbe] = {}
     for group in _server_groups(profiles):
-        probe = await probe_slayer(command, built, group)
+        probe = await probe_slayer(command, built, group, toolset)
         out |= dict.fromkeys(group, probe)
     return out
 
@@ -546,7 +566,7 @@ def run_benchmark(cfg: RunConfig, environ: Mapping[str, str] | None = None) -> P
             truths |= compute_truths([t for t in tasks if t.dataset == dataset], built.db_path)
         started = dt.datetime.now(dt.UTC).replace(microsecond=0)
         # Every SLayer command is probed before anything is written, so an unsupported one stops the run cleanly.
-        slayer_probes = asyncio.run(probe_slayers(command, next(iter(datasets.values())), cfg.profiles))
+        slayer_probes = asyncio.run(probe_slayers(command, next(iter(datasets.values())), cfg.profiles, cfg.toolset))
         version = next(iter(slayer_probes.values())).version
         run_dir = _run_dir(cfg.out_dir, started)
         for sub in ("traces", "transcripts"):
@@ -573,6 +593,7 @@ def run_benchmark(cfg: RunConfig, environ: Mapping[str, str] | None = None) -> P
             motley_url=cfg.motley_url if motley else None,
             motley_server_info=server_info,
             tool_search=cfg.tool_search,
+            toolset=cfg.toolset,
             surfaces=surfaces,
         )
         (run_dir / "metadata.json").write_text(metadata.model_dump_json(indent=1) + "\n")

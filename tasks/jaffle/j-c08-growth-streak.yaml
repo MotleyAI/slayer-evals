@@ -1,5 +1,6 @@
 id: j-c08-growth-streak
 dataset: jaffle
+holdout: true
 prompt: >-
   What is the longest run of consecutive months in which Brooklyn's pre-tax sales grew month over month? Use complete
   months from June 2023 to September 2026. Answer with one row: the run's length in months, counting only the months

@@ -1,0 +1,12 @@
+id: m-shipped-tonnage
+covers: [C25]
+prompt: >-
+  What was the shipped tonnage handled by each carrier, over all current shipments? Show the carrier name.
+truth_sql: |
+  select c.name as carrier, sum(s.weight_kg) / 1000.0 as shipped_tonnage
+  from shipments s join carriers c on c.id = s.carrier_id group by 1
+slayer_query: {"query": {"population": "shipments", "dimensions": ["carriers.name"], "metrics": [{"metric": "sum(shipments.weight_kg) / 1000", "alias": "shipped_tonnage"}]}, "data_source": "bench"}
+naive_sql: |
+  select c.name as carrier, sum(s.weight_kg) as shipped_tonnage
+  from shipments s join carriers c on c.id = s.carrier_id group by 1
+compare: {keys: [carrier], values: [shipped_tonnage]}

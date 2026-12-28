@@ -1,0 +1,32 @@
+{
+ "columns": [
+  "campaign",
+  "amount_per_member"
+ ],
+ "rows": [
+  [
+   "Autumn Mailer",
+   342.9596296296298
+  ],
+  [
+   "Holiday Mailer",
+   314.12857142857143
+  ],
+  [
+   "New Year Social",
+   255.64325000000008
+  ],
+  [
+   "Search Push",
+   184.04285714285717
+  ],
+  [
+   "Spring Mailer",
+   256.82083333333344
+  ],
+  [
+   "Summer Social",
+   204.83285714285716
+  ]
+ ]
+}

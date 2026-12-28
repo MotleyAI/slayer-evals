@@ -1,0 +1,31 @@
+id: t-quarter-end-balance
+covers: [C21, additive_over_time]
+prompt: >-
+  Account balances are recorded as month-end snapshots. For each quarter of 2024 and each region (the region of the
+  account's customer), show the total balance held at the end of the quarter: take each account's last recorded
+  balance within the quarter and add these up over the accounts.
+truth_sql: |
+  with l as (select b.account_id, date_trunc('quarter', b.snapshot_date)::date as quarter,
+                    arg_max(b.balance, b.snapshot_date) as balance
+             from account_balances b
+             where b.snapshot_date >= date '2024-01-01' and b.snapshot_date < date '2025-01-01'
+             group by 1, 2)
+  select l.quarter, r.name as region, sum(l.balance) as balance
+  from l join accounts a on a.id = l.account_id join customers c on c.id = a.customer_id
+  join regions r on r.id = c.region_id
+  group by 1, 2
+slayer_query: {"query": {"population": "account_balances", "dimensions": ["accounts.customers.regions.name"], "metrics": [{"metric": "sum(last(account_balances.balance, partition_by=plus(account_balances.account_id)))", "alias": "balance"}], "time_dimensions": [{"field": "account_balances.snapshot_date", "granularity": "quarter", "date_range": ["2024"]}]}}
+naive_sql:
+  - |
+    select date_trunc('quarter', b.snapshot_date)::date as quarter, r.name as region, sum(b.balance) as balance
+    from account_balances b join accounts a on a.id = b.account_id join customers c on c.id = a.customer_id
+    join regions r on r.id = c.region_id
+    where b.snapshot_date >= date '2024-01-01' and b.snapshot_date < date '2025-01-01'
+    group by 1, 2
+  - |
+    select date_trunc('quarter', b.snapshot_date)::date as quarter, r.name as region, sum(b.balance) as balance
+    from account_balances b join accounts a on a.id = b.account_id join customers c on c.id = a.customer_id
+    join regions r on r.id = c.region_id
+    where b.snapshot_date in (date '2024-03-31', date '2024-06-30', date '2024-09-30', date '2024-12-31')
+    group by 1, 2
+compare: {keys: [quarter, region], values: [balance]}

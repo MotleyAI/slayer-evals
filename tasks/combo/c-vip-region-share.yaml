@@ -1,5 +1,6 @@
 id: c-vip-region-share
 covers: [Q27, Q2]
+holdout: true
 prompt: >-
   Consider only the orders of customers who carry the tag vip. For each region, show their revenue (the sum of order
   amounts) and the region's share (between 0 and 1) of the total revenue of those customers. Customers without a known

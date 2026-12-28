@@ -1,5 +1,6 @@
 id: j-c11-tweeters-aov
 dataset: jaffle
+holdout: true
 prompt: >-
   In 2025, did customers who tweeted at least once that year have a higher pre-tax average order value than customers
   who did not tweet? Answer with two rows, labelled exactly tweeted and did not tweet: the segment, its number of

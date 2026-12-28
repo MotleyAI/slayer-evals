@@ -1,5 +1,6 @@
 id: c-region-month-share
 covers: [Q2, Q4]
+holdout: true
 prompt: >-
   For each month of the first quarter of 2025 and each region, show the revenue (the sum of order amounts), the
   region's share (between 0 and 1) of that month's revenue, and the change in the region's revenue from the previous

@@ -63,4 +63,4 @@ None.
 - Data: 35 task files, their truth snapshots, new store documents; `results/baseline/report.md` regenerated from its
   own files.
 - Docs: `architecture/system.arc42.md` (principles 5 and 7), README.
-- No new dependency; the pinned SLayer stays 2.5.0. No model change in `architecture/model.c4`.
+- No new dependency; the pinned SLayer stays 2.5.0. `architecture/model.c4` gains one arrow, `tasks -> grading`.

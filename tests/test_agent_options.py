@@ -17,7 +17,7 @@ from slayer_evals.agents.claude import (
     ClaudeAgent,
     slayer_server_env,
 )
-from slayer_evals.core import PROFILE_SPECS, PROFILES, Profile, Submission
+from slayer_evals.core import PROFILE_SPECS, PROFILES, Profile, Submission, Toolset
 from slayer_evals.dataset import BuiltDataset
 from slayer_evals.tasks import PROMPT_DENY_LIST
 from tests.fake_sdk import MODEL, make_input
@@ -417,7 +417,7 @@ async def test_raw_sql_python_is_not_given_the_database(tmp_path: Path, built: B
 # The toolset argument of the SLayer server.
 
 
-def options_with_toolset(tmp_path: Path, profile: Profile, toolset: str | None):
+def options_with_toolset(tmp_path: Path, profile: Profile, toolset: Toolset | None):
     inp = make_input(tmp_path, profile=profile, toolset=toolset)
     config_dir = tmp_path / "cfg"
     config_dir.mkdir()
@@ -435,7 +435,9 @@ def options_with_toolset(tmp_path: Path, profile: Profile, toolset: str | None):
         ("slayer", None, []),
     ],
 )
-def test_toolset_argument_reaches_the_server(tmp_path: Path, profile: Profile, toolset: str | None, tail: list[str]):
+def test_toolset_argument_reaches_the_server(
+    tmp_path: Path, profile: Profile, toolset: Toolset | None, tail: list[str]
+):
     inp, opts = options_with_toolset(tmp_path, profile, toolset)
     args = servers_of(opts)["slayer"]["args"]
     start = args.index(inp.env.slayer_command[0])
@@ -451,7 +453,7 @@ def test_toolset_argument_reaches_the_server(tmp_path: Path, profile: Profile, t
         ("slayer-sql", None, ["--flavor", "sql"]),
     ],
 )
-def test_slayer_argv_with_a_toolset(tmp_path: Path, profile: Profile, toolset: str | None, tail: list[str]):
+def test_slayer_argv_with_a_toolset(tmp_path: Path, profile: Profile, toolset: Toolset | None, tail: list[str]):
     store = tmp_path / "store"
     argv = claude_module.slayer_server_argv(["/opt/slayer/bin/slayer"], store, profile, toolset)
     assert argv == ["/opt/slayer/bin/slayer", "mcp", "--storage", str(store), *tail]

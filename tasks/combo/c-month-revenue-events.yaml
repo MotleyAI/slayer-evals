@@ -1,0 +1,13 @@
+id: c-month-revenue-events
+covers: [C19, Q26]
+holdout: true
+prompt: >-
+  For each month from January to June 2025, show the revenue (the sum of order amounts, by order date) and the number
+  of events recorded in that month (by event time).
+truth_sql: |
+  with m as (select unnest(generate_series(date '2025-01-01', date '2025-06-01', interval 1 month))::date as month),
+       o as (select date_trunc('month', order_date)::date as month, sum(amount) as revenue from orders group by 1),
+       e as (select date_trunc('month', event_ts)::date as month, count(*) as events from events group by 1)
+  select m.month, o.revenue, e.events from m left join o using (month) left join e using (month)
+slayer_query: {"query": {"metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}, {"metric": "count(events.*)", "alias": "events"}], "time_dimensions": [{"field": "time_spine.timestamp", "granularity": "month", "date_range": ["2025-01-01", "2025-06-30"]}]}}
+compare: {keys: [month], values: [revenue, events], null_as_zero: true}

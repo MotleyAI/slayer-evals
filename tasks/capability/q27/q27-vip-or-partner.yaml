@@ -1,5 +1,6 @@
 id: q27-vip-or-partner
 covers: [Q27]
+holdout: true
 prompt: >-
   For each region, how many customers carry the tag vip, the tag partner, or both? Customers without a known region
   form their own group.

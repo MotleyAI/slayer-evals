@@ -1,0 +1,17 @@
+id: c-order-streak
+covers: [Q14, C20]
+prompt: >-
+  For each of the twelve months of 2024, show the length of the unbroken run of months with at least one order that
+  ends in that month: 1 for the first such month of 2024 or the first after a month without orders, one more for each
+  following month with orders, and 0 for a month without orders.
+truth_sql: |
+  with m as (select unnest(generate_series(date '2024-01-01', date '2024-12-01', interval 1 month))::date as month),
+       o as (select date_trunc('month', order_date)::date as month, count(*) as n from orders group by 1),
+       s as (select m.month, coalesce(o.n, 0) > 0 as up from m left join o using (month)),
+       g as (select *, sum(case when up then 0 else 1 end) over (order by month) as grp from s)
+  select month,
+         case when up then sum(case when up then 1 else 0 end) over (partition by grp order by month) else 0 end
+           as streak
+  from g
+slayer_query: {"query": {"metrics": [{"metric": "consecutive_periods(count(orders.id) > 0)", "alias": "streak"}], "time_dimensions": [{"field": "time_spine.timestamp", "granularity": "month", "date_range": ["2024-01-01", "2024-12-31"]}]}}
+compare: {keys: [month], values: [streak]}

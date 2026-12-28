@@ -1,0 +1,10 @@
+id: q21-period-label
+covers: [Q21]
+prompt: >-
+  Show the revenue (the sum of order amounts) of each calendar quarter, each quarter labelled as text in the form
+  2024-Q3 (the year, a hyphen, the letter Q and the quarter number).
+truth_sql: |
+  select year(order_date)::varchar || '-Q' || quarter(order_date)::varchar as quarter, sum(amount) as revenue
+  from orders group by 1
+slayer_query: {"query": {"population": "orders", "dimensions": [{"field": "concat(cast(year(orders.order_date) as varchar), '-Q', cast(quarter(orders.order_date) as varchar))", "alias": "quarter"}], "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}]}}
+compare: {keys: [quarter], values: [revenue]}

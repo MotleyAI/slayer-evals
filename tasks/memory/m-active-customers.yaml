@@ -1,0 +1,16 @@
+id: m-active-customers
+covers: [C25]
+prompt: >-
+  How many active customers did each customer tier have in 2025?
+truth_sql: |
+  with a as (select customer_id from orders
+             where customer_id is not null and order_date >= date '2025-01-01' and order_date < date '2026-01-01'
+             group by 1 having count(*) >= 3)
+  select c.tier, count(*) as active_customers from a join customers c on c.id = a.customer_id group by 1
+slayer_query: {"query": {"population": "orders", "dimensions": ["customers.tier"], "metrics": [{"metric": "sum(count(orders.id, partition_by=plus(orders.customer_id)) >= 3)", "alias": "active_customers"}], "filters": ["orders.order_date in '2025'", "orders.customer_id is not null"]}}
+naive_sql: |
+  select c.tier, count(distinct o.customer_id) as active_customers
+  from orders o join customers c on c.id = o.customer_id
+  where o.order_date >= date '2025-01-01' and o.order_date < date '2026-01-01'
+  group by 1
+compare: {keys: [tier], values: [active_customers]}

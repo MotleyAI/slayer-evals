@@ -1,0 +1,9 @@
+id: q30-after-quarter-past-nine
+covers: [Q30]
+holdout: true
+prompt: >-
+  Event timestamps are recorded in UTC. How many events happened at or after 09:15 in the morning by the UTC clock,
+  whatever the day?
+truth_sql: select count(*) as events from events where cast(event_ts as time) >= time '09:15:00'
+slayer_query: {"query": {"population": "events", "metrics": [{"metric": "count(events.*)", "alias": "events"}], "filters": ["CAST(events.event_ts AS TIME) >= TIME '09:15:00'"]}}
+compare: {values: [events]}

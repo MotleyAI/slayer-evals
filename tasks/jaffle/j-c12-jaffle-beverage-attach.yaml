@@ -1,5 +1,6 @@
 id: j-c12-jaffle-beverage-attach
 dataset: jaffle
+holdout: true
 prompt: >-
   For each store, what share of 2025 orders containing at least one jaffle also contained a beverage? Answer with one
   row per store: the store name, its number of 2025 orders with at least one jaffle and the share of those orders that

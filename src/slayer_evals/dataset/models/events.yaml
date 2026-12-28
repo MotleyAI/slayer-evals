@@ -5,4 +5,4 @@ primary_key:
 fields:
 - {name: id, datatype: Float}
 - {name: amount, datatype: Float}
-- {name: event_ts, datatype: DateTime}
+- {name: event_ts, datatype: DateTime, time_zone: UTC}
