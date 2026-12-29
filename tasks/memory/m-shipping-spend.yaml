@@ -1,0 +1,16 @@
+id: m-shipping-spend
+covers: [C25]
+holdout: true
+prompt: >-
+  What was our shipping spend in each month of the first quarter of 2025 (by shipping date)?
+truth_sql: |
+  select date_trunc('month', s.shipped_date)::date as month, sum(s.cost) as shipping_spend
+  from shipments s join carriers c on c.id = s.carrier_id
+  where c.name <> 'Own Fleet' and s.shipped_date >= date '2025-01-01' and s.shipped_date < date '2025-04-01'
+  group by 1
+slayer_query: {"query": {"population": "shipments", "metrics": [{"metric": "sum(shipments.cost)", "alias": "shipping_spend"}], "time_dimensions": [{"field": "shipments.shipped_date", "granularity": "month", "date_range": ["2025-Q1"]}], "filters": ["carriers.name != 'Own Fleet'"]}, "data_source": "bench"}
+naive_sql: |
+  select date_trunc('month', shipped_date)::date as month, sum(cost) as shipping_spend from shipments
+  where shipped_date >= date '2025-01-01' and shipped_date < date '2025-04-01'
+  group by 1
+compare: {keys: [month], values: [shipping_spend]}

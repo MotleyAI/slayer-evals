@@ -28,6 +28,10 @@ STORE_DIR = "store"
 MODELS_DIR = Path(__file__).resolve().parent / "models"
 JAFFLE_DIR = Path(__file__).resolve().parent / "jaffle_store"
 JAFFLE_RULES = Path(__file__).resolve().parent / "jaffle_rules.md"
+BENCH_DIR = Path(__file__).resolve().parent / "bench_store"
+BENCH_RULES = Path(__file__).resolve().parent / "bench_rules.md"
+# The bench store's second datasource: the `archive` schema of the same database file.
+ARCHIVE = "archive"
 DEPRECATION_KINDS = ("deprecated_input", "deprecated_spelling")
 GRANULARITIES = [
     CustomGranularity(name="fiscal_year", base="month", multiple=12, origin=dt.datetime(2023, 4, 1)),  # noqa: DTZ001 - SLayer origins are naive
@@ -45,11 +49,14 @@ class BuiltDataset(BaseModel):
     store_dir: Path
 
 
-def _datasource(dataset: Dataset, database: str) -> DatasourceConfig:
+def _datasources(dataset: Dataset, database: str) -> list[DatasourceConfig]:
     name = DATASET_SPECS[dataset].datasource
     if dataset == "bench":
-        return DatasourceConfig(name=name, type="duckdb", database=database, granularities=GRANULARITIES)
-    return DatasourceConfig(name=name, type="duckdb", database=database)
+        return [
+            DatasourceConfig(name=name, type="duckdb", database=database, granularities=GRANULARITIES),
+            DatasourceConfig(name=ARCHIVE, type="duckdb", database=database, schema_name=ARCHIVE),
+        ]
+    return [DatasourceConfig(name=name, type="duckdb", database=database)]
 
 
 def _model_docs(models_dir: Path) -> list[tuple[Path, dict]]:
@@ -78,7 +85,7 @@ def _no_deprecations(path: Path, reported: list[SlayerWarning] | None = None) ->
     try:
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always", DeprecationFutureWarning)
-            yield
+            yield  # NOSONAR(S9152) - what follows the block judges a completed read; it is not cleanup
     finally:
         for w in caught:
             if not issubclass(w.category, DeprecationFutureWarning):
@@ -118,12 +125,15 @@ async def _save_datasets(storage: YAMLStorage, models_dir: Path, datasource: str
 async def _fill_store(dataset: Dataset, store_dir: Path, db_path: Path) -> None:
     storage = YAMLStorage(base_dir=str(store_dir))
     # Query-backed models validate by dry-run, so build against the absolute path, then make it trial-relative.
-    await storage.save_datasource(_datasource(dataset, str(db_path.resolve())))
+    for datasource in _datasources(dataset, str(db_path.resolve())):
+        await storage.save_datasource(datasource)
     models_dir = MODELS_DIR if dataset == "bench" else JAFFLE_DIR / "models"
     await _save_datasets(storage, models_dir, DATASET_SPECS[dataset].datasource)
-    if dataset == "jaffle":
-        await _save_memories(storage, JAFFLE_DIR / "memories")
-    await storage.save_datasource(_datasource(dataset, DATASET_SPECS[dataset].db_file))
+    if dataset == "bench":
+        await _save_datasets(storage, BENCH_DIR / "archive_models", ARCHIVE)
+    await _save_memories(storage, (BENCH_DIR if dataset == "bench" else JAFFLE_DIR) / "memories")
+    for datasource in _datasources(dataset, DATASET_SPECS[dataset].db_file):
+        await storage.save_datasource(datasource)
 
 
 def _build_database(dataset: Dataset, path: Path, seed: int | None) -> Path:
@@ -181,6 +191,11 @@ def load_datasets(root: Path, datasets: Iterable[Dataset]) -> dict[Dataset, Buil
             f"(expected {', '.join(f'{d}/' for d in missing)}; run `slayer-evals build --out {root}`)"
         )
     return built
+
+
+def bench_rules() -> str:
+    """The bench business rules in plain table and column terms, for the raw-SQL profile."""
+    return BENCH_RULES.read_text()
 
 
 def jaffle_rules() -> str:

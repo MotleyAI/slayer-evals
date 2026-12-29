@@ -1,4 +1,5 @@
-"""Informational trace flags: Python used, raw SQL, SLayer SQL, dataset edits, query errors, several queries."""
+"""Informational trace flags: Python used, raw SQL, SLayer SQL, written joins, dataset edits, query errors, several
+queries."""
 
 import json
 import re
@@ -31,6 +32,7 @@ _FIELD_SQL_KEYS = ("expression", "filter", "sql")
 _AGGREGATION_SQL_KEYS = ("expression", "formula")
 # A dataset `source` that is a statement rather than a table name.
 _SQL_SOURCE_RE = re.compile(r"[\s(]")
+_JOIN_RE = re.compile(r"\bjoin\b", re.IGNORECASE)
 
 
 def _decode(value: Any) -> Any:
@@ -97,6 +99,21 @@ def _is_slayer_sql(call: ToolCall) -> bool:
     return call.tool == "query" and _text(call.args.get("sql"))
 
 
+def _stage_joins(stage: dict[str, Any]) -> bool:
+    population = _decode(stage.get("population"))
+    return isinstance(population, dict) and bool(_items(population.get("joins")))
+
+
+def _writes_join(call: ToolCall) -> bool:
+    """A `query` whose statement holds the word JOIN, or whose query object joins in some stage's population."""
+    if call.tool != "query":
+        return False
+    sql = call.args.get("sql")
+    if isinstance(sql, str) and _JOIN_RE.search(sql):
+        return True
+    return any(_stage_joins(stage) for stage in _items(call.args.get("query")) if isinstance(stage, dict))
+
+
 def is_data_tool(tool: str, profile: Profile) -> bool:
     """Whether an error from `tool` counts as a query error in `profile`."""
     surface = PROFILE_SPECS[profile].surface
@@ -113,6 +130,7 @@ def trace_flags(calls: list[ToolCall], profile: Profile = "slayer") -> TraceFlag
         used_python=any(c.tool == PYTHON_TOOL for c in calls),
         raw_sql=any(_has_sql(c) for c in data),
         slayer_sql=any(_is_slayer_sql(c) for c in data),
+        written_join=any(_writes_join(c) for c in data),
         edited_models=any(c.tool in MODEL_TOOLS for c in data),
         query_errors=any(c.is_error and is_data_tool(c.tool, profile) for c in calls),
         several_queries=sum(c.tool in QUERY_TOOLS for c in data) > 1,

@@ -1,5 +1,6 @@
 id: c-saved-running
 covers: [Q23, Q4]
+holdout: true
 prompt: >-
   Using the saved monthly revenue query (monthly_rev), show for each month of 2025 its revenue and the running total of
   revenue since January 2025.

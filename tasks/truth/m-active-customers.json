@@ -1,0 +1,20 @@
+{
+ "columns": [
+  "tier",
+  "active_customers"
+ ],
+ "rows": [
+  [
+   "bronze",
+   86
+  ],
+  [
+   "gold",
+   37
+  ],
+  [
+   "silver",
+   51
+  ]
+ ]
+}

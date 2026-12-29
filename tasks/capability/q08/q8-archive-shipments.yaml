@@ -1,0 +1,11 @@
+id: q8-archive-shipments
+covers: [Q8]
+holdout: true
+prompt: >-
+  Besides the current shipments we keep an archive of older shipments. For the archived shipments, show for each year
+  they were shipped in the number of shipments and their total cost.
+truth_sql: |
+  select date_trunc('year', shipped_date)::date as year, count(*) as shipments, sum(cost) as cost
+  from archive.shipments group by 1
+slayer_query: {"query": {"population": "shipments", "metrics": [{"metric": "count(shipments.*)", "alias": "shipments"}, {"metric": "sum(shipments.cost)", "alias": "cost"}], "time_dimensions": [{"field": "shipments.shipped_date", "granularity": "year"}]}, "data_source": "archive"}
+compare: {keys: [year], values: [shipments, cost]}

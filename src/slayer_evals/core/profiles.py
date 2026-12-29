@@ -16,6 +16,8 @@ Profile = Literal[
     "motley+python",
 ]
 Surface = Literal["slayer", "motley", "sql"]
+# The tool subset a SLayer server serves.
+Toolset = Literal["all", "query"]
 
 
 class ProfileSpec(BaseModel):

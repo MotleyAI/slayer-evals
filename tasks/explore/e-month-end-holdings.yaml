@@ -1,0 +1,10 @@
+id: e-month-end-holdings
+covers: [C26]
+holdout: true
+prompt: >-
+  Which field holds the amount of money an account held at the end of a month? Answer with the field's name in the
+  form dataset.field.
+lookup:
+  kind: field
+  reference: account_balances.balance
+  accept: [accounts.account_balances.balance, bench.account_balances.balance]

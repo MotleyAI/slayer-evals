@@ -9,6 +9,7 @@ import pytest
 from slayer.core.time_points import SLAYER_NOW
 from slayer.storage.yaml_storage import YAMLStorage
 
+from slayer_evals import tasks as tasks_module
 from slayer_evals.core import Dataset, Table, Task
 from slayer_evals.dataset import BuiltDataset
 from slayer_evals.grading import match_tables
@@ -32,17 +33,7 @@ DEPRECATED = "deprecated_input"
 
 def reference_problems(task: Task, truth: Table, ref: ReferenceResult) -> list[str]:
     """Why `task`'s reference query does not answer it (empty when it does)."""
-    if DEPRECATED in ref.warnings:
-        return [f"{task.id}: slayer_query uses a deprecated spelling ({DEPRECATED})"]
-    if task.expect == "match":
-        if ref.table is None:
-            return [f"{task.id}: slayer_query raised {ref.error}"]
-        m = match_tables(truth, ref.table, task.compare)
-        return [] if m.ok else [f"{task.id}: slayer_query does not match the truth: {m.reason}"]
-    got = [ref.error] if task.expect.error is not None else ref.warnings
-    if any(k in task.expect.kinds for k in got):
-        return []
-    return [f"{task.id}: slayer_query produced {got}, expected one of {task.expect.kinds}"]
+    return tasks_module.reference_problems(task, truth, ref)
 
 
 def naive_problems(task: Task, truth: Table, tables: list[Table]) -> list[str]:
@@ -340,6 +331,231 @@ def test_saved_definitions(built: BuiltDataset):
     assert "orders" not in names
 
 
+# Proofs of the newer task kinds.
+
+N_TRUTH = Table(columns=["n"], rows=[[5]])
+WARNED = {"warning": "unrelated_dataset", "message_any": ["overall"], "answer": "match"}
+
+
+def _counted(**kw) -> Task:
+    return make_task(id="counted", covers=["Q26"], slayer_query=COUNT_QUERY, compare={"values": ["n"]}, **kw)
+
+
+def test_answer_with_a_warning_proven_on_both():
+    task = _counted(expect=WARNED)
+    right, wrong = Table(columns=["n"], rows=[[5]]), Table(columns=["n"], rows=[[6]])
+    assert reference_problems(task, N_TRUTH, ReferenceResult(table=right, warnings=["unrelated_dataset"])) == []
+    for ref in (
+        ReferenceResult(table=right),
+        ReferenceResult(table=right, warnings=["broadcast"]),
+        ReferenceResult(table=wrong, warnings=["unrelated_dataset"]),
+        ReferenceResult(error="SomeError"),
+    ):
+        problems = reference_problems(task, N_TRUTH, ref)
+        assert problems, ref
+        assert all("counted" in p for p in problems)
+
+
+def test_bare_warning_task_needs_no_matching_answer():
+    task = _counted(expect={"warning": "unrelated_dataset", "message_any": ["overall"]})
+    ref = ReferenceResult(table=Table(columns=["n"], rows=[[6]]), warnings=["unrelated_dataset"])
+    assert reference_problems(task, N_TRUTH, ref) == []
+
+
+@pytest.mark.parametrize("variables", [None, {}, "", []])
+def test_reference_lacking_a_required_argument(variables):
+    query = dict(COUNT_QUERY) if variables is None else {**COUNT_QUERY, "variables": variables}
+    task = make_task(
+        id="needs-vars", covers=["Q23"], slayer_query=query, compare={"values": ["n"]}, requires_args=["variables"]
+    )
+    problems = reference_problems(task, N_TRUTH, ReferenceResult(table=N_TRUTH))
+    assert len(problems) == 1
+    assert "needs-vars" in problems[0]
+    assert "variables" in problems[0]
+
+
+def test_reference_passing_its_required_argument():
+    query = {**COUNT_QUERY, "variables": {"tier": "gold"}}
+    task = make_task(
+        id="has-vars", covers=["Q23"], slayer_query=query, compare={"values": ["n"]}, requires_args=["variables"]
+    )
+    assert reference_problems(task, N_TRUTH, ReferenceResult(table=N_TRUTH)) == []
+
+
+def test_truncated_reference_result_fails():
+    task = _counted()
+    problems = reference_problems(task, N_TRUTH, ReferenceResult(table=N_TRUTH, warnings=["truncated"]))
+    assert len(problems) == 1
+    assert "counted" in problems[0]
+    assert "truncated" in problems[0]
+
+
+MANY_ROWS = {
+    "id": "many",
+    "covers": ["Q8"],
+    "truth_sql": "select id from orders where id <= 25",
+    "compare": {"keys": ["id"]},
+    "many_rows": True,
+}
+FIRST_ORDERS = {"population": "orders", "dimensions": ["orders.id"], "filters": ["orders.id <= 25"]}
+
+
+def test_many_rows_reference_needs_a_limit(built: BuiltDataset):
+    unlimited = make_task(**MANY_ROWS, slayer_query={"query": FIRST_ORDERS})
+    truth = compute_truths([unlimited], built.db_path)["many"]
+    assert len(truth.rows) == 25
+    ref = run_references([unlimited], built.store_dir, built.db_path)["many"]
+    problems = reference_problems(unlimited, truth, ref)
+    assert problems
+    assert all("many" in p for p in problems)
+    limited = make_task(**MANY_ROWS, slayer_query={"query": {**FIRST_ORDERS, "limit": 100}})
+    ref = run_references([limited], built.store_dir, built.db_path)["many"]
+    assert reference_problems(limited, truth, ref) == []
+
+
+def test_reference_reads_the_second_datasource(built: BuiltDataset):
+    count = {"population": "shipments", "metrics": [{"metric": "count(shipments.*)", "alias": "n"}]}
+    tasks = [
+        make_task(
+            id=f"shipments-{source}",
+            covers=["Q8"],
+            truth_sql=f"select count(*) as n from {schema}.shipments",
+            slayer_query={"query": count, "data_source": source},
+            compare={"values": ["n"]},
+        )
+        for source, schema in (("archive", "archive"), ("bench", "main"))
+    ]
+    truths = compute_truths(tasks, built.db_path)
+    refs = run_references(tasks, built.store_dir, built.db_path)
+    for task in tasks:
+        assert refs[task.id].error is None, (task.id, refs[task.id].error)
+        assert reference_problems(task, truths[task.id], refs[task.id]) == []
+
+
+async def _datasource_paths(store_dir: Path) -> dict[str, str | None]:
+    storage = YAMLStorage(base_dir=str(store_dir))
+    out: dict[str, str | None] = {}
+    for name in await storage.list_datasources():
+        ds = await storage.get_datasource(name)
+        out[name] = None if ds is None else ds.database
+    return out
+
+
+def test_references_leave_every_datasource_of_the_template_alone(built: BuiltDataset):
+    before = asyncio.run(_datasource_paths(built.store_dir))
+    assert set(before) == {"bench", "archive"}
+    run_references([make_task(id="count", slayer_query=COUNT_QUERY, compare={})], built.store_dir, built.db_path)
+    assert asyncio.run(_datasource_paths(built.store_dir)) == before
+    assert all(path is not None and not Path(path).is_absolute() for path in before.values())
+
+
+def test_memory_task_whose_rule_changes_nothing_detected(built: BuiltDataset):
+    sql = "select count(*) as n from orders"
+    dead = make_task(id="dead-rule", covers=["C25"], truth_sql=sql, naive_sql=sql, compare={"values": ["n"]})
+    truth = compute_truths([dead], built.db_path)["dead-rule"]
+    problems = naive_problems(dead, truth, run_naive([dead], built.db_path)["dead-rule"])
+    assert len(problems) == 1
+    assert "dead-rule" in problems[0]
+    live = dead.model_copy(update={"id": "live-rule", "naive_sql": "select count(*) + 1 as n from orders"})
+    assert naive_problems(live, truth, run_naive([live], built.db_path)["live-rule"]) == []
+
+
+def _lookup(tid: str, kind: str, reference: str) -> Task:
+    return make_task(id=tid, covers=["C26"], lookup={"kind": kind, "reference": reference})
+
+
+@pytest.mark.parametrize(
+    "kind, reference",
+    [("field", "customers.credit"), ("dataset", "orders"), ("metric", "orders.aov"), ("dataset", "shipments")],
+)
+def test_lookup_reference_proven(built: BuiltDataset, kind: str, reference: str):
+    assert tasks_module.lookup_problems([_lookup("e-ok", kind, reference)], built.store_dir, built.db_path) == []
+
+
+@pytest.mark.parametrize(
+    "kind, reference",
+    [
+        ("field", "customers.credet"),
+        ("field", "custommers.credit"),
+        ("dataset", "ordrs"),
+        ("metric", "orders.amount"),
+        ("metric", "orders.nope"),
+        ("field", "orders.aov"),
+    ],
+    ids=["no-field", "no-dataset-of-field", "no-dataset", "field-not-metric", "no-metric", "metric-not-field"],
+)
+def test_lookup_reference_missing_from_the_store(built: BuiltDataset, kind: str, reference: str):
+    problems = tasks_module.lookup_problems([_lookup("e-bad", kind, reference)], built.store_dir, built.db_path)
+    assert len(problems) == 1
+    assert "e-bad" in problems[0]
+    assert reference in problems[0]
+
+
+@pytest.mark.parametrize("kind, reference", [("dataset", "monthly_rev"), ("field", "monthly_rev.rev")])
+def test_lookup_reference_absent_from_the_database(built: BuiltDataset, kind: str, reference: str):
+    problems = tasks_module.lookup_problems([_lookup("e-saved", kind, reference)], built.store_dir, built.db_path)
+    assert len(problems) == 1
+    assert "e-saved" in problems[0]
+
+
+def test_lookup_problems_cover_every_task(built: BuiltDataset):
+    tasks = [_lookup("e-one", "dataset", "ordrs"), _lookup("e-two", "dataset", "orders"), make_task(id="q")]
+    problems = tasks_module.lookup_problems(tasks, built.store_dir, built.db_path)
+    assert len(problems) == 1
+    assert "e-one" in problems[0]
+
+
+def test_lookups_have_no_reference_query(built: BuiltDataset):
+    tasks = [make_task(id="count", slayer_query=COUNT_QUERY, compare={}), _lookup("e-one", "dataset", "orders")]
+    assert set(run_references(tasks, built.store_dir, built.db_path)) == {"count"}
+
+
+def _query(**parts) -> dict:
+    return {"query": {"population": "orders", "metrics": [{"metric": "count(orders.*)", "alias": "n"}], **parts}}
+
+
+NEW_MARKERS = [
+    ("Q14", _query(metrics=[{"metric": "consecutive_periods(count(orders.*) > 0)", "alias": "streak"}])),
+    ("Q17", _query(metrics=[{"metric": "orders.period_share", "alias": "share"}])),
+    ("Q23", {"query": "tier_revenue", "variables": {"tier": "gold"}}),
+    ("Q29", {"sql": "select c.name from customers c join returns r on r.customer_id = c.id"}),
+    ("Q29", _query(population={"dataset": "customers", "alias": "c", "joins": [{"dataset": "returns", "alias": "r"}]})),
+    ("Q30", _query(time_zone="America/Los_Angeles")),
+    ("Q30", _query(filters=["cast(events.event_ts as TIME) >= TIME '09:15'"])),
+    ("C14", _query(time_dimensions=[{"field": "orders.order_date", "granularity": "fiscal_year"}])),
+    ("C14", _query(time_dimensions=[{"field": "events.event_ts", "granularity": "quarter_hour"}])),
+    ("C19", _query(population="time_spine")),
+    ("C20", _query(population={"dataset": "time_spine", "alias": "s"})),
+]
+
+
+@pytest.mark.parametrize("row, query", NEW_MARKERS)
+def test_markers_of_the_new_rows(row: str, query: dict):
+    assert missing_markers(make_task(id="marked", covers=[row], slayer_query=query)) == []
+
+
+@pytest.mark.parametrize("row", ["Q29", "Q30", "C14", "C19", "C20"])
+def test_new_row_without_its_marker_detected(row: str):
+    task = make_task(id="unmarked", covers=[row], slayer_query=_query(dimensions=["orders.joined_at"]))
+    assert missing_markers(task) == [row]
+    assert any("unmarked" in p and row in p for p in marker_problems(task))
+
+
+@pytest.mark.parametrize("row", ["C17", "C21", "C25"])
+def test_rows_without_markers(row: str):
+    assert missing_markers(make_task(id="free", covers=[row], slayer_query=_query())) == []
+
+
+def test_lookup_has_no_markers():
+    assert missing_markers(make_task(id="e", covers=["C26"])) == []
+
+
+def test_saved_definitions_of_the_newer_tasks(built: BuiltDataset):
+    names = saved_definitions(built.store_dir)
+    assert {"aov", "period_share", "monthly_rev", "tier_revenue"} <= names
+    assert "shipments" not in names
+
+
 # The proof machinery on the Jaffle store.
 
 
@@ -400,23 +616,31 @@ def test_committed_set_spans_both_datasets(committed: list[Task]):
     assert set(by_dataset(committed)) == {"bench", "jaffle"}
 
 
-def test_reference_query_answers_every_task(
+def test_reference_query_answers_every_question(
     committed: list[Task], truths: dict[str, Table], datasets: dict[Dataset, BuiltDataset]
 ):
+    questions = [t for t in committed if t.lookup is None]
     refs: dict[str, ReferenceResult] = {}
-    for dataset, tasks in by_dataset(committed).items():
+    for dataset, tasks in by_dataset(questions).items():
         refs |= run_references(tasks, datasets[dataset].store_dir, datasets[dataset].db_path)
-    assert set(refs) == {t.id for t in committed}
-    problems = [p for t in committed for p in reference_problems(t, truths[t.id], refs[t.id])]
+    assert set(refs) == set(truths) == {t.id for t in questions}
+    problems = [p for t in questions for p in reference_problems(t, truths[t.id], refs[t.id])]
     assert problems == []
 
 
-def test_every_trap_is_live(committed: list[Task], truths: dict[str, Table], built: BuiltDataset):
-    traps = [t for t in committed if t.suite == "trap"]
-    assert traps
-    naive = run_naive(traps, built.db_path)
-    problems = [p for t in traps for p in naive_problems(t, truths[t.id], naive[t.id])]
+def test_every_trap_and_memory_rule_is_live(committed: list[Task], truths: dict[str, Table], built: BuiltDataset):
+    naive_tasks = [t for t in committed if t.suite in ("trap", "memory")]
+    assert {t.suite for t in naive_tasks} == {"trap", "memory"}
+    naive = run_naive(naive_tasks, built.db_path)
+    assert all(naive[t.id] for t in naive_tasks)
+    problems = [p for t in naive_tasks for p in naive_problems(t, truths[t.id], naive[t.id])]
     assert problems == []
+
+
+def test_every_lookup_names_an_entity_of_its_store(committed: list[Task], built: BuiltDataset):
+    lookups = [t for t in committed if t.lookup is not None]
+    assert len(lookups) == 3
+    assert tasks_module.lookup_problems(lookups, built.store_dir, built.db_path) == []
 
 
 def test_covered_rows_have_their_markers(committed: list[Task]):

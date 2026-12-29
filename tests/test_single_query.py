@@ -2,7 +2,9 @@
 
 from typing import Any
 
-from slayer_evals.core import Table
+import pytest
+
+from slayer_evals.core import Submission, Table
 from slayer_evals.grading import grade
 from tests.helpers import error_call, make_task, query_call, sql_call, submission_of, trace_of
 
@@ -211,3 +213,89 @@ def test_slayer_refusal_still_needs_the_warning():
     v = grade(task, EMPTY, submission_of(EMPTY, message="These overlap."), trace_of(profile="slayer"))
     assert not v.correct
     assert not v.single_query
+
+
+# Required arguments of the answering call.
+
+TIER_QUERY = "tier_revenue"
+
+
+def needs_variables(**kw: Any):
+    return make_task(id="q23-tier", covers=["Q23"], requires_args=["variables"], **kw)
+
+
+def tier_call(rows=None, **args: Any):
+    return query_call(TIER_QUERY, Q1_COLS, Q1_TRUTH.rows if rows is None else rows, **args)
+
+
+def test_required_argument_passed():
+    v = verdict(trace_of(tier_call(variables={"tier": "gold"})), task=needs_variables())
+    assert (v.correct, v.single_query) == (True, True), v.single_query_reasons
+
+
+@pytest.mark.parametrize("profile", ["slayer-sql", "slayer-json+python", "motley", "motley+python"])
+def test_required_argument_checked_in_every_slayer_and_motley_profile(profile: Any):
+    task = needs_variables()
+    assert verdict(trace_of(tier_call(variables={"tier": "gold"}), profile=profile), task=task).single_query
+    assert not verdict(trace_of(tier_call(), profile=profile), task=task).single_query
+
+
+@pytest.mark.parametrize("variables", [None, {}, "", []], ids=["null", "object", "text", "list"])
+def test_required_argument_empty(variables: Any):
+    v = verdict(trace_of(tier_call(variables=variables)), task=needs_variables())
+    assert (v.correct, v.single_query) == (True, False)
+    assert any("variables" in r for r in v.single_query_reasons)
+
+
+def test_required_argument_missing():
+    v = verdict(trace_of(tier_call()), task=needs_variables())
+    assert (v.correct, v.single_query) == (True, False)
+    assert any("variables" in r for r in v.single_query_reasons)
+
+
+def test_required_argument_on_a_call_that_does_not_match():
+    with_args = tier_call(rows=Q1_TRUTH.rows[:1], variables={"tier": "silver"})
+    v = verdict(trace_of(with_args, tier_call()), task=needs_variables())
+    assert (v.correct, v.single_query) == (True, False)
+    assert any("variables" in r for r in v.single_query_reasons)
+
+
+def test_later_matching_call_with_the_argument_qualifies():
+    v = verdict(trace_of(tier_call(), tier_call(variables={"tier": "gold"})), task=needs_variables())
+    assert v.single_query
+    assert any("#2" in r for r in v.single_query_reasons)
+
+
+def test_every_required_argument_is_needed():
+    task = make_task(id="two", requires_args=["variables", "data_source"])
+    v = verdict(trace_of(tier_call(variables={"tier": "gold"})), task=task)
+    assert not v.single_query
+    assert any("data_source" in r for r in v.single_query_reasons)
+    assert verdict(trace_of(tier_call(variables={"tier": "gold"}, data_source="archive")), task=task).single_query
+
+
+def test_required_argument_inside_the_query_object_does_not_count():
+    nested = query_call({"population": "tier_revenue", "variables": {"tier": "gold"}}, Q1_COLS, Q1_TRUTH.rows)
+    assert not verdict(trace_of(nested), task=needs_variables()).single_query
+
+
+def test_required_argument_ignored_in_raw_sql():
+    task = make_task(id="limited", requires_args=["limit"])
+    v = verdict(trace_of(sql_call(Q1_SQL, Q1_TRUTH.columns, Q1_TRUTH.rows), profile="sql+python"), task=task)
+    assert (v.correct, v.single_query) == (True, True)
+
+
+def test_tasks_without_required_arguments_are_unaffected():
+    assert verdict(trace_of(tier_call())).single_query
+
+
+# Lookups have no query criterion.
+
+
+def test_lookup_single_query_equals_correct():
+    lookup = make_task(id="e-balance", covers=["C26"])
+    right = Submission(columns=["name"], rows=[["accounts.balance"]])
+    wrong = Submission(columns=["name"], rows=[["accounts.limit"]])
+    for trace in (trace_of(), trace_of(query_call(Q1_QUERY, Q1_COLS, Q1_TRUTH.rows))):
+        assert grade(lookup, None, right, trace).single_query
+        assert not grade(lookup, None, wrong, trace).single_query

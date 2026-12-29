@@ -352,3 +352,17 @@ def test_auto_fail_measures():
     m = grading.trial_measures(t, TRUTH, trace, grade(t, TRUTH, None, trace))
     assert m == core.TrialMeasures()
     assert (m.first_correct_call, m.signals, m.total_tokens) == (None, [], 0)
+
+
+# Lookups.
+
+
+def test_lookup_trial_has_no_first_correct_call():
+    lookup = make_task(id="e-balance", covers=["C26"])
+    sub = Submission(columns=["name"], rows=[["accounts.balance"]])
+    trace = Trace(profile="slayer", calls=[inspect(entity_type="dataset", reference="accounts"), hit(1.0)], turns=3)
+    verdict = grade(lookup, None, sub, trace)
+    assert verdict.passed
+    m = grading.trial_measures(lookup, None, trace, verdict)
+    assert (m.first_correct_call, m.first_correct_s) == (None, None)
+    assert (m.turns, m.calls_per_tool, m.signals) == (3, {"inspect": 1, "query": 1}, [])

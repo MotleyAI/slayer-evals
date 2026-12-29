@@ -1,0 +1,11 @@
+id: q23-tier-revenue
+covers: [Q23]
+prompt: >-
+  Run the saved tier revenue query (tier_revenue) for the gold tier and show its result.
+truth_sql: |
+  select c.tier, sum(o.amount) as revenue from orders o join customers c on c.id = o.customer_id
+  where c.tier = 'gold' group by 1
+slayer_query: {"query": "tier_revenue", "variables": {"tier": "gold"}}
+uses_saved: [tier_revenue]
+requires_args: [variables]
+compare: {keys: [tier], values: [revenue]}

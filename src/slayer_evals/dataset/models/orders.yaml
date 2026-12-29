@@ -10,5 +10,6 @@ fields:
 - {name: order_date, datatype: Date}
 metrics:
 - {expression: sum(amount) / count(*), name: aov}
+- {expression: "sum(amount) / sum(amount, partition_by=order_date)", name: period_share}
 relationships:
 - {to: customers, from_columns: [customer_id], to_columns: [id], cardinality: many_to_one}

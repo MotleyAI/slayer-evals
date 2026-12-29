@@ -1,5 +1,6 @@
 id: c-aov-change
 covers: [Q17, Q4]
+holdout: true
 prompt: >-
   For each month of 2025, show the average order value (revenue divided by the number of orders) and its change from
   the previous month (this month's value minus the previous month's).

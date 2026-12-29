@@ -1,5 +1,6 @@
 id: q20-quarter-region
 covers: [Q20]
+holdout: true
 prompt: >-
   What was the revenue (the sum of order amounts) of each region in the first quarter of 2025? Orders whose customer
   has no known region form their own group.

@@ -1,5 +1,6 @@
 id: q26-events-per-customer
 covers: [Q26]
+holdout: true
 prompt: >-
   On average, how many events were recorded per customer? Show the number of events, the number of customers and
   the number of events per customer.

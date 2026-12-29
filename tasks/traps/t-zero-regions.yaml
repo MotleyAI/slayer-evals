@@ -1,5 +1,6 @@
 id: t-zero-regions
 covers: [Q8, outer_join_filter]
+holdout: true
 prompt: >-
   For each of our five regions, how many orders did its customers place in 2025? Show 0 for a region whose customers
   placed none.

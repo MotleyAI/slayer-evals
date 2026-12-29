@@ -1,5 +1,6 @@
 id: j-q04-monthly-orders-2026
 dataset: jaffle
+holdout: true
 prompt: >-
   Show monthly order count for 2026 so far. Answer with one row per month from January to October 2026, October
   included although it is not over: the month (its first day) and its number of orders.

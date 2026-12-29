@@ -1,5 +1,6 @@
 id: t-fan-out-items
 covers: [Q6, fan_out]
+holdout: true
 prompt: >-
   For each region, show the revenue (the sum of order amounts) and the number of order lines (rows of the order items
   table) of its orders. Orders whose customer has no known region form their own group.

@@ -1,0 +1,13 @@
+id: c-cities-above-aov
+covers: [Q17, Q5]
+prompt: >-
+  Which cities have an average order value (revenue divided by the number of orders) above 66.6? Show each such city
+  with its region and its average order value, highest first. A city name that occurs in two regions is two cities.
+truth_sql: |
+  select r.name as region, c.city, sum(o.amount) / count(*) as aov
+  from orders o join customers c on c.id = o.customer_id join regions r on r.id = c.region_id
+  group by 1, 2
+  having sum(o.amount) / count(*) > 66.6
+  order by aov desc
+slayer_query: {"query": {"population": "orders", "dimensions": ["customers.regions.name", "customers.city"], "metrics": [{"metric": "orders.aov", "alias": "avg_order_value"}], "filters": ["orders.aov > 66.6", "customers.region_id is not null"], "order": [{"field": "orders.aov", "direction": "desc"}]}}
+compare: {keys: [region, city], values: [aov], ordered: true}

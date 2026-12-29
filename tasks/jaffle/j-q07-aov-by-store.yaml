@@ -1,5 +1,6 @@
 id: j-q07-aov-by-store
 dataset: jaffle
+holdout: true
 prompt: >-
   What is the average order value by store, and which store is highest? Answer with one row per store: the store name
   and its average order value in dollars.

@@ -1,0 +1,12 @@
+id: q17-period-share
+covers: [Q17]
+prompt: >-
+  Using the saved share-of-period-total metric (period_share), show each region's share of the revenue of each quarter
+  of 2025. Orders whose customer has no known region form their own group.
+truth_sql: |
+  with q as (select date_trunc('quarter', order_date)::date as quarter, region, sum(amount) as revenue
+             from orders_flat where order_date >= date '2025-01-01' and order_date < date '2026-01-01' group by 1, 2)
+  select quarter, region, revenue / sum(revenue) over (partition by quarter) as share from q
+slayer_query: {"query": {"population": "orders", "dimensions": ["customers.regions.name"], "metrics": [{"metric": "orders.period_share", "alias": "share"}], "time_dimensions": [{"field": "orders.order_date", "granularity": "quarter", "date_range": ["2025"]}]}}
+uses_saved: [period_share]
+compare: {keys: [quarter, region], values: [share]}

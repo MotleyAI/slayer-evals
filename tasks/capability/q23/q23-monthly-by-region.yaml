@@ -1,5 +1,6 @@
 id: q23-monthly-by-region
 covers: [Q23]
+holdout: true
 prompt: >-
   Take the saved monthly revenue query (monthly_rev) and break its numbers down by region for the months of the first
   quarter of 2025. Orders whose customer has no known region form their own group.

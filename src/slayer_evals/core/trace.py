@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from slayer_evals.core.profiles import Profile
+from slayer_evals.core.profiles import Profile, Toolset
 from slayer_evals.core.table import ParsedResult
 
 EndReason = Literal["submitted", "max_turns", "timeout", "error", "auto_fail"]
@@ -93,6 +93,8 @@ class TrialEnv(BaseModel):
     now: dt.date | None = None
     # Whether the client's tool search is on.
     tool_search: bool = True
+    # The SLayer server's `--toolset`; None passes no argument.
+    toolset: Toolset | None = None
 
 
 class AgentInput(BaseModel):

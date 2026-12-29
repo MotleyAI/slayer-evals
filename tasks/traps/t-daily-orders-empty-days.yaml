@@ -1,0 +1,16 @@
+id: t-daily-orders-empty-days
+covers: [Q3, C20, missing_inner_periods]
+prompt: >-
+  For March 2025, what was the average number of orders per day in each region? Every one of the 31 days counts, a day
+  on which a region had no orders counting as 0. Leave out orders whose customer has no known region.
+truth_sql: |
+  select region, count(*) / 31.0 as avg_daily_orders from orders_flat
+  where region is not null and order_date >= date '2025-03-01' and order_date < date '2025-04-01'
+  group by 1
+slayer_query: {"query": {"dimensions": ["customers.regions.name"], "metrics": [{"metric": "avg(coalesce(count(orders.id, partition_by=plus(date_trunc('day', time_spine.timestamp))), 0))", "alias": "avg_daily_orders"}], "time_dimensions": [{"field": "time_spine.timestamp", "granularity": "month", "date_range": ["2025-03-01", "2025-03-31"]}], "filters": ["customers.region_id is not null"]}}
+naive_sql: |
+  with d as (select region, order_date, count(*) as n from orders_flat
+             where region is not null and order_date >= date '2025-03-01' and order_date < date '2025-04-01'
+             group by 1, 2)
+  select region, avg(n) as avg_daily_orders from d group by 1
+compare: {keys: [region], values: [avg_daily_orders]}

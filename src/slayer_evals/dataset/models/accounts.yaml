@@ -1,0 +1,12 @@
+name: accounts
+source: accounts
+primary_key:
+- id
+fields:
+- {name: id, datatype: Float}
+- {name: customer_id, datatype: Float}
+- {name: kind}
+- {name: opened_date, datatype: Date}
+- {name: credit_limit, datatype: Float}
+relationships:
+- {to: customers, from_columns: [customer_id], to_columns: [id], cardinality: many_to_one}

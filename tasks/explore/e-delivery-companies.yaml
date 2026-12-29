@@ -1,0 +1,9 @@
+id: e-delivery-companies
+covers: [C26]
+prompt: >-
+  Which dataset lists the delivery companies that transport our parcels, one row per company? Answer with the
+  dataset's name.
+lookup:
+  kind: dataset
+  reference: carriers
+  accept: [bench.carriers]

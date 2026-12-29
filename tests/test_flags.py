@@ -1,5 +1,6 @@
 """Trace flags: informational facts read off the trace, independent of passing."""
 
+import json
 from typing import Any
 
 import pytest
@@ -285,3 +286,89 @@ def test_raw_sql_trace_has_no_slayer_sql():
 
 def test_verdict_without_slayer_sql_reads_false():
     assert TraceFlags.model_validate({"raw_sql": True}).slayer_sql is False
+
+
+# A join the agent wrote itself.
+
+JOIN_SQL = "select c.name from customers c join returns r on r.customer_id = c.id"
+JOINED = {
+    "dataset": "customers",
+    "alias": "c",
+    "joins": [{"type": "inner", "dataset": "returns", "alias": "r", "on": "r.customer_id = c.id"}],
+}
+COUNT = [{"metric": "count(c.*)", "alias": "n"}]
+
+
+def joined_query(population: Any = JOINED) -> dict[str, Any]:
+    return {"population": population, "metrics": COUNT}
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [JOIN_SQL, JOIN_SQL.upper(), "SELECT 1 FROM orders o\nLEFT JOIN\ncustomers c ON c.id = o.customer_id"],
+    ids=["lower", "upper", "own-line"],
+)
+def test_written_join_in_a_statement(sql: str):
+    flags = trace_flags([slayer_sql_call(sql)], profile="slayer-sql")
+    assert flags.written_join
+    assert flags.slayer_sql
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select customers.regions.name, joined_at from orders",
+        "select count(*) as joins from orders",
+        "select rejoin, joiner from orders",
+    ],
+)
+def test_join_inside_a_name_is_not_a_written_join(sql: str):
+    assert not trace_flags([slayer_sql_call(sql)], profile="slayer-sql").written_join
+
+
+def test_path_query_is_not_a_written_join():
+    paths = {"population": "orders", "dimensions": ["customers.regions.name"], "metrics": COUNT}
+    assert not trace_flags([query_call(paths, ["n"], [[1]])]).written_join
+    assert not trace_flags([query_call(QUERY_2X, ["v"], [[42.0]])]).written_join
+    assert not trace_flags([query_call(joined_query({"dataset": "customers", "joins": []}), ["n"], [[1]])]).written_join
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        joined_query(),
+        json.dumps(joined_query()),
+        joined_query(json.dumps(JOINED)),
+        [joined_query()],
+        [{"name": "base", "population": "orders", "metrics": COUNT}, joined_query()],
+        json.dumps([{"name": "base", "population": "orders", "metrics": COUNT}, joined_query()]),
+    ],
+    ids=["object", "json-text", "population-json-text", "one-stage", "second-stage", "stages-json-text"],
+)
+def test_written_join_in_a_query_object(query: Any):
+    flags = trace_flags([query_call(query, ["n"], [[1]])])
+    assert flags.written_join
+    assert not flags.slayer_sql
+
+
+def test_written_join_in_a_motley_query():
+    assert trace_flags([query_call(joined_query(), ["n"], [[1]])], profile="motley").written_join
+
+
+def test_written_join_only_from_query_calls():
+    edit = plain_call("create_dataset", {"name": "j", "source": JOIN_SQL})
+    raw = sql_call(JOIN_SQL, ["name"], [["Ada"]])
+    assert not trace_flags([edit]).written_join
+    assert not trace_flags([raw], profile="sql+python").written_join
+
+
+def test_written_join_does_not_affect_passing():
+    call = query_call(joined_query(), ["orders.v"], [[42.0]])
+    v = grade(make_task(compare={"values": ["v"]}), TRUTH, submission_of(TRUTH), trace_of(call))
+    assert v.passed
+    assert v.flags.written_join
+    assert not v.flags.raw_sql
+
+
+def test_verdict_without_written_join_reads_false():
+    assert TraceFlags.model_validate({"raw_sql": True}).written_join is False

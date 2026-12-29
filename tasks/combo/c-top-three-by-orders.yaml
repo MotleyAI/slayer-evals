@@ -1,0 +1,15 @@
+id: c-top-three-by-orders
+covers: [Q14, Q24]
+prompt: >-
+  For each region, show the three customers with the most orders placed in 2025, with their number of orders. When
+  customers have the same number of orders, the one with the lower customer id comes first, so every region shows
+  exactly three customers. Leave out customers with no known region.
+truth_sql: |
+  with k as (select c.region_id, o.customer_id, count(*) as orders
+             from orders o join customers c on c.id = o.customer_id
+             where c.region_id is not null and o.order_date >= date '2025-01-01' and o.order_date < date '2026-01-01'
+             group by 1, 2),
+       r as (select *, row_number() over (partition by region_id order by orders desc, customer_id) as rn from k)
+  select g.name as region, r.customer_id, r.orders from r join regions g on g.id = r.region_id where r.rn <= 3
+slayer_query: {"query": {"population": "orders", "dimensions": ["customers.regions.name", "orders.customer_id"], "metrics": [{"metric": "count(orders.*)", "alias": "orders"}], "filters": ["orders.order_date in '2025'", "customers.region_id is not null", "rank(order_by=[desc(count(orders.*)), asc(orders.customer_id)], partition_by=customers.regions.name) <= 3"]}}
+compare: {keys: [region, customer_id], values: [orders]}

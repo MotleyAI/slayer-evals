@@ -1,5 +1,6 @@
 id: c-vip-monthly-change
 covers: [Q27, Q4]
+holdout: true
 prompt: >-
   Consider only the orders of customers who carry the tag vip. For each month of 2025, show their revenue (the sum of
   order amounts) and its change from the previous month (this month's revenue minus the previous month's).

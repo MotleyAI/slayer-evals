@@ -1,5 +1,6 @@
 id: t-monthly-gaps
 covers: [Q4, missing_periods]
+holdout: true
 prompt: >-
   For each of the twelve months of 2024, show the revenue (the sum of order amounts, 0 for a month without orders)
   and the running total of revenue since the start of 2024.

@@ -79,9 +79,12 @@ def _trace() -> Trace:
     )
 
 
+C_ROWS = ("C14", "C17", "C19", "C20", "C21", "C25", "C26")
+
+
 def test_rows():
-    assert ALL_ROWS == tuple(f"Q{i}" for i in range(1, 28))
-    assert set(COVERED_ROWS) == set(ALL_ROWS) - {"Q19", "Q22"}
+    assert ALL_ROWS == (*(f"Q{i}" for i in range(1, 32)), *C_ROWS)
+    assert set(COVERED_ROWS) == set(ALL_ROWS) - {"Q19", "Q22", "Q28", "Q31"}
 
 
 def test_pitfalls_are_the_closed_list():
@@ -106,6 +109,9 @@ def test_pitfalls_are_the_closed_list():
         "unnest_fan_out",
         "null_element",
         "same_element_and",
+        "utc_bucketing",
+        "missing_inner_periods",
+        "additive_over_time",
     )
     assert not set(PITFALLS) & set(ALL_ROWS)
 
@@ -423,3 +429,82 @@ def test_trial_env_clock_and_tool_search_round_trip(tmp_path: Path):
     pinned = env.model_copy(update={"now": dt.date(2026, 1, 15), "tool_search": False})
     back = TrialEnv.model_validate_json(pinned.model_dump_json())
     assert (back.now, back.tool_search) == (dt.date(2026, 1, 15), False)
+
+
+# Hold-out, toolset, lookups and the written-join flag.
+
+RESULT_LINE = {
+    "task_id": "q1",
+    "covers": ["Q1"],
+    "profile": "slayer",
+    "model": "m",
+    "trial": 1,
+    "slayer_version": "2.5.0",
+    "verdict": None,
+    "end_reason": "submitted",
+}
+
+
+def test_lookup_task_round_trip():
+    task = make_task(covers=["C26"], holdout=True)
+    back = type(task).model_validate_json(task.model_dump_json())
+    assert back == task
+    assert back.lookup is not None
+    assert (back.lookup.kind, back.lookup.reference, back.holdout) == ("field", "accounts.balance", True)
+
+
+def test_question_with_the_new_fields_round_trip():
+    task = make_task(
+        covers=["Q23"],
+        requires_args=["variables"],
+        many_rows=True,
+        expect={"warning": "unrelated_dataset", "message_any": ["overall"], "answer": "match"},
+    )
+    back = type(task).model_validate_json(task.model_dump_json())
+    assert back == task
+    assert (back.requires_args, back.many_rows) == (["variables"], True)
+
+
+def test_result_line_carries_its_split():
+    held = TrialResult.model_validate({**RESULT_LINE, "holdout": True})
+    assert held.holdout is True
+    assert TrialResult.model_validate_json(held.model_dump_json()).holdout is True
+    assert TrialResult.model_validate({**RESULT_LINE, "holdout": False}).holdout is False
+
+
+def test_result_line_without_a_split_reads_as_unknown():
+    assert TrialResult.model_validate(RESULT_LINE).holdout is None
+    for line in (LEGACY_RUN / "results.jsonl").read_text().splitlines():
+        assert TrialResult.model_validate_json(line).holdout is None
+
+
+def test_run_metadata_toolset_round_trip():
+    raw = RunMetadata.model_validate_json((LEGACY_RUN / "metadata.json").read_text())
+    assert raw.toolset is None
+    md = RunMetadata.model_validate({**raw.model_dump(), "toolset": "query"})
+    assert RunMetadata.model_validate_json(md.model_dump_json()).toolset == "query"
+
+
+def test_trial_env_toolset_round_trip(tmp_path: Path):
+    assert make_input(tmp_path / "a").env.toolset is None
+    env = make_input(tmp_path / "b", toolset="query").env
+    assert TrialEnv.model_validate_json(env.model_dump_json()).toolset == "query"
+    unknown = {**env.model_dump(), "toolset": "minimal"}
+    with pytest.raises(ValidationError):
+        TrialEnv.model_validate(unknown)
+
+
+def test_written_join_flag_round_trip():
+    flags = TraceFlags.model_validate({"written_join": True})
+    assert TraceFlags.model_validate_json(flags.model_dump_json()).written_join is True
+    assert TraceFlags.model_validate({"raw_sql": True}).written_join is False
+    for line in (LEGACY_RUN / "results.jsonl").read_text().splitlines():
+        r = TrialResult.model_validate_json(line)
+        assert r.verdict is None or r.verdict.flags.written_join is False
+
+
+def test_memory_and_explore_are_suites():
+    assert make_task(id="m", covers=["C25"]).suite == "memory"
+    assert make_task(id="e", covers=["C26"]).suite == "explore"
+    assert {"C14", "C17", "C19", "C20", "C21", "C25", "C26", "Q29", "Q30"} <= set(COVERED_ROWS)
+    assert not {"Q28", "Q31"} & set(COVERED_ROWS)

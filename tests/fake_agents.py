@@ -1,8 +1,8 @@
 """Agents the runner can load by import path in its trial subprocesses; behaviour is read from the prompt.
 
-Prompt directives (one per line): `ANSWER <x>`, `PASS_FROM_ATTEMPT <k>`, `END <reason>`, `SLEEP <s>`,
-`WRITE_MARKER`, `CHECK_MARKER`, `WRITE_DB`, `SPAWN_SLEEPER`. Every run is recorded under `$FAKE_AGENT_STATE` and writes a
-one-line transcript.
+Prompt directives (one per line): `ANSWER <x>`, `NAME <text>` (a one-cell answer, no query), `PASS_FROM_ATTEMPT <k>`,
+`END <reason>`, `SLEEP <s>`, `WRITE_MARKER`, `CHECK_MARKER`, `WRITE_DB`, `SPAWN_SLEEPER`. Every run is recorded under
+`$FAKE_AGENT_STATE` and writes a one-line transcript.
 """
 
 import asyncio
@@ -68,6 +68,13 @@ def _answer(value: float, profile: Profile) -> AgentOutcome:
     )
 
 
+def _name(text: str, profile: Profile) -> AgentOutcome:
+    return AgentOutcome(
+        submission=Submission(columns=["name"], rows=[[text]], message=""),
+        trace=Trace(profile=profile, calls=[], turns=1, end_reason="submitted"),
+    )
+
+
 class ScriptedAgent:
     def __init__(self, model: str):
         self.model = model
@@ -113,6 +120,8 @@ class ScriptedAgent:
         if "END" in d:
             trace = Trace(profile=inp.profile, calls=[], end_reason=cast(EndReason, d["END"]))
             return AgentOutcome(submission=None, trace=trace)
+        if "NAME" in d:
+            return _name(d["NAME"], inp.profile)
         value = float(d.get("ANSWER", "0"))
         if "CHECK_MARKER" in d:
             value = 1.0 if saw_marker else 0.0

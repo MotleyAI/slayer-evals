@@ -1,17 +1,39 @@
-"""Checks over a whole task set: coverage, suite folders, capability-neutral prompts, truth sizes, row markers."""
+"""Checks over a whole task set: coverage, suite folders, the hold-out split, prompts, truth sizes, row markers."""
 
 import re
-from collections.abc import Collection
+from collections import Counter
+from collections.abc import Collection, Mapping
 from pathlib import Path
 
-from slayer_evals.core import COVERED_ROWS, UNCOVERED_ROWS, Suite, Table, Task
+from slayer_evals.core import COVERED_ROWS, SUITES, UNCOVERED_ROWS, Suite, Table, Task
 from slayer_evals.tasks.loading import load_task, task_files
 
 MAX_TRUTH_ROWS = 20
 REFUSAL_ROWS = ("Q9", "Q18")
 MIN_TRAPS = 12
 MIN_THREE_ROW_TASKS = 2
-SUITE_DIRS: dict[Suite, str] = {"capability": "capability", "combo": "combo", "trap": "traps", "jaffle": "jaffle"}
+# The cap of the raw-SQL tool, and so of a `many_rows` truth.
+MAX_MANY_ROWS = 1000
+# Pitfall kinds that must each have a trap.
+REQUIRED_TRAPS = ("utc_bucketing", "missing_inner_periods", "additive_over_time")
+SUITE_DIRS: dict[Suite, str] = {
+    "capability": "capability",
+    "combo": "combo",
+    "trap": "traps",
+    "jaffle": "jaffle",
+    "memory": "memory",
+    "explore": "explore",
+}
+# Per memory and explore task: the business terms of its rule or concept, which no other prompt may use.
+PRIVATE_TERMS: dict[str, tuple[str, ...]] = {
+    "m-active-customers": ("active customer",),
+    "m-shipping-spend": ("shipping spend",),
+    "m-shipped-tonnage": ("shipped tonnage",),
+    "e-month-end-holdings": ("account held",),
+    "e-delivery-companies": ("delivery companies",),
+    "e-cost-per-kilogram": ("per kilogram",),
+}
+RANK = "rank("
 # DSL names and syntax, and hints at a pitfall's mechanism, that a prompt must not contain (whole words, any case).
 PROMPT_DENY_LIST = (
     "partition_by",
@@ -19,7 +41,7 @@ PROMPT_DENY_LIST = (
     "cumsum",
     "change_pct",
     "window=",
-    "rank(",
+    RANK,
     "consecutive_periods",
     "weighted_avg",
     "count_distinct",
@@ -72,12 +94,17 @@ ROW_MARKERS: dict[str, tuple[str, ...]] = {
     "Q3": ("partition_by",),
     "Q4": ("time_shift", "cumsum", "change"),
     "Q11": ("window=",),
-    "Q14": ("rank(",),
+    "Q14": (RANK, "consecutive_periods"),
     "Q16": ("extensions", "iif("),
-    "Q17": ("aov",),
-    "Q23": ("refine",),
-    "Q24": ("rank(",),
+    "Q17": ("aov", "period_share"),
+    "Q23": ("refine", "variables"),
+    "Q24": (RANK,),
     "Q27": ("contains", ".value", "length(", "collect("),
+    "Q29": ('"sql":', '"joins":'),
+    "Q30": ("time_zone", "TIME"),
+    "C14": ("fiscal_year", "quarter_hour"),
+    "C19": ("time_spine",),
+    "C20": ("time_spine",),
 }
 
 
@@ -103,6 +130,8 @@ def check_coverage(tasks: list[Task]) -> list[str]:
     traps = sum(t.suite == "trap" for t in tasks)
     if traps < MIN_TRAPS:
         problems.append(f"{traps} trap tasks, need at least {MIN_TRAPS}")
+    trapped = {c for t in tasks if t.suite == "trap" for c in t.covers}
+    problems += [f"pitfall {kind} has no trap" for kind in REQUIRED_TRAPS if kind not in trapped]
     wide = sum(len(t.rows) >= 3 for t in tasks)
     if wide < MIN_THREE_ROW_TASKS:
         problems.append(f"{wide} tasks cover three or more rows, need at least {MIN_THREE_ROW_TASKS}")
@@ -131,8 +160,61 @@ def check_prompts(tasks: list[Task]) -> list[str]:
 
 
 def check_truth_sizes(truths: dict[str, Table], exempt: Collection[str] = ()) -> list[str]:
+    """Truths over 20 rows; for an `exempt` (`many_rows`) task, truths outside 21 to 1,000 rows."""
+    problems = []
+    for tid, t in sorted(truths.items()):
+        n = len(t.rows)
+        if tid in exempt:
+            if not MAX_TRUTH_ROWS < n <= MAX_MANY_ROWS:
+                problems.append(
+                    f"task {tid}: truth has {n} rows (many_rows needs {MAX_TRUTH_ROWS + 1} to {MAX_MANY_ROWS})"
+                )
+        elif n > MAX_TRUTH_ROWS:
+            problems.append(f"task {tid}: truth has {n} rows (max {MAX_TRUTH_ROWS})")
+    return problems
+
+
+def check_holdout(tasks: list[Task]) -> list[str]:
+    """Every suite whose hold-out count is not a third of its tasks, rounded."""
+    sizes = Counter(t.suite for t in tasks)
+    held = Counter(t.suite for t in tasks if t.holdout)
     return [
-        f"task {tid}: truth has {len(t.rows)} rows (max {MAX_TRUTH_ROWS})"
-        for tid, t in sorted(truths.items())
-        if len(t.rows) > MAX_TRUTH_ROWS and tid not in exempt
+        f"suite {suite}: {held[suite]} hold-out tasks, need {round(sizes[suite] / 3)} of {sizes[suite]}"
+        for suite in SUITES
+        if sizes[suite] and held[suite] != round(sizes[suite] / 3)
     ]
+
+
+def check_private_terms(tasks: list[Task], private: Mapping[str, Collection[str]]) -> list[str]:
+    """Each memory and explore task has terms, found in its own prompt and in no other task's."""
+    problems = [
+        f"task {t.id}: a {t.suite} task needs a private term"
+        for t in tasks
+        if t.suite in ("memory", "explore") and not private.get(t.id)
+    ]
+    by_id = {t.id: t for t in tasks}
+    for owner, terms in private.items():
+        for term in terms:
+            pattern = re.compile(re.escape(term), re.IGNORECASE)
+            if owner in by_id and not pattern.search(by_id[owner].prompt):
+                problems.append(f"task {owner}: its private term {term!r} is not in its prompt")
+            problems += [
+                f"task {t.id}: prompt uses {term!r}, the private term of {owner}"
+                for t in tasks
+                if t.id != owner and pattern.search(t.prompt)
+            ]
+    return problems
+
+
+def check_explore_prompts(tasks: list[Task]) -> list[str]:
+    """Lookups whose prompt holds the reference or its last segment."""
+    problems = []
+    for t in tasks:
+        if t.lookup is None:
+            continue
+        prompt = t.prompt.lower()
+        for name in dict.fromkeys([t.lookup.reference, t.lookup.reference.rsplit(".", 1)[-1]]):
+            if name.lower() in prompt:
+                problems.append(f"task {t.id}: prompt gives away {name!r}")
+                break
+    return problems

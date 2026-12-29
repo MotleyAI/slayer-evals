@@ -295,3 +295,220 @@ def test_suite_is_not_stored(tmp_path: Path):
         load_task(path)
     assert "suite" in str(exc.value)
     assert "suite" not in make_task().model_dump()
+
+
+# Rows, pitfalls and fields of the 2.2 to 2.5 tasks.
+
+LOOKUP = {"kind": "field", "reference": "accounts.balance", "accept": ["customers.accounts.balance"]}
+WARNING_WITH_ANSWER = {"warning": "unrelated_dataset", "message_any": ["overall"], "answer": "match"}
+
+
+def _lookup(**overrides: Any) -> dict[str, Any]:
+    doc: dict[str, Any] = {
+        "id": "e-balance-field",
+        "covers": ["C26"],
+        "prompt": "Which field holds what an account held at the end of a month?",
+        "lookup": LOOKUP,
+    }
+    doc.update(overrides)
+    return doc
+
+
+def _memory(**overrides: Any) -> dict[str, Any]:
+    return _doc(**{"id": "m-rule", "covers": ["C25"], "naive_sql": "select 1 as month, 3 as rev", **overrides})
+
+
+def test_new_fields_default(tmp_path: Path):
+    task = load_task(write_task(tmp_path, _doc()))
+    assert task.holdout is False
+    assert task.requires_args == []
+    assert task.many_rows is False
+    assert task.lookup is None
+
+
+@pytest.mark.parametrize("covers", [["Q29"], ["Q30"], ["C14"], ["C17"], ["C21"], ["C19", "C20"], ["C14", "Q4"]])
+def test_rows_of_the_newer_releases_load(tmp_path: Path, covers: list[str]):
+    task = load_task(write_task(tmp_path, _doc(covers=covers)))
+    assert task.rows == covers
+    assert task.suite == ("combo" if len(covers) > 1 else "capability")
+
+
+@pytest.mark.parametrize(
+    "covers",
+    [["Q30", "utc_bucketing"], ["Q3", "C20", "missing_inner_periods"], ["C21", "additive_over_time"]],
+)
+def test_pitfalls_of_the_newer_releases_make_traps(tmp_path: Path, covers: list[str]):
+    task = load_task(write_task(tmp_path, _trap(id="t-new", covers=covers)))
+    assert task.suite == "trap"
+    assert task.rows == covers[:-1]
+
+
+@pytest.mark.parametrize("row", ["Q28", "Q31", "C13", "C22", "C99"])
+def test_rows_outside_the_covered_list_rejected(tmp_path: Path, row: str):
+    path = write_task(tmp_path, _doc(covers=[row]), name="bad")
+    with pytest.raises(TaskFormatError) as exc:
+        load_task(path)
+    assert "bad.yaml" in str(exc.value)
+    assert row in str(exc.value)
+
+
+def test_holdout_and_many_rows_load(tmp_path: Path):
+    task = load_task(write_task(tmp_path, _doc(holdout=True, many_rows=True)))
+    assert task.holdout is True
+    assert task.many_rows is True
+
+
+def test_lookup_loads(tmp_path: Path):
+    task = load_task(write_task(tmp_path, _lookup()))
+    assert task.suite == "explore"
+    assert task.lookup is not None
+    assert task.lookup.kind == "field"
+    assert task.lookup.reference == "accounts.balance"
+    assert task.lookup.accept == ["customers.accounts.balance"]
+    assert task.truth_sql is None
+    assert task.slayer_query is None
+    assert task.agent_prompt == task.prompt
+
+
+@pytest.mark.parametrize(
+    "lookup",
+    [
+        {"kind": "dataset", "reference": "account_balances"},
+        {"kind": "metric", "reference": "orders.aov"},
+        {"kind": "field", "reference": "accounts.balance", "accept": ["a.b.accounts.balance"]},
+    ],
+)
+def test_lookup_kinds_load(tmp_path: Path, lookup: dict[str, Any]):
+    task = load_task(write_task(tmp_path, _lookup(lookup=lookup)))
+    assert task.lookup is not None
+    assert task.lookup.kind == lookup["kind"]
+    assert task.lookup.accept == lookup.get("accept", [])
+
+
+@pytest.mark.parametrize(
+    "doc, field",
+    [
+        ({k: v for k, v in _lookup().items() if k != "lookup"}, "lookup"),
+        (_lookup(truth_sql="select 1"), "truth_sql"),
+        (_lookup(slayer_query=SLAYER_QUERY), "slayer_query"),
+        (_lookup(compare={"keys": ["a"]}), "compare"),
+        (_lookup(expect="match"), "expect"),
+        (_lookup(naive_sql="select 1"), "naive_sql"),
+        (_lookup(uses_saved=["aov"]), "uses_saved"),
+        (_lookup(requires_args=["variables"]), "requires_args"),
+        (_lookup(many_rows=True), "many_rows"),
+        (_lookup(lookup={**LOOKUP, "accept": ["customers.credit"]}), "accept"),
+        (_lookup(lookup={**LOOKUP, "accept": ["accounts.balance"]}), "accept"),
+        (_lookup(lookup={**LOOKUP, "accept": ["xaccounts.balance"]}), "accept"),
+        (_lookup(lookup={"kind": "column", "reference": "accounts.balance"}), "kind"),
+        (_lookup(lookup={"kind": "field", "reference": "balance"}), "reference"),
+        (_lookup(lookup={"kind": "metric", "reference": "aov"}), "reference"),
+        (_lookup(lookup={"kind": "dataset", "reference": "accounts.balance"}), "reference"),
+        (_lookup(lookup={"kind": "field"}), "reference"),
+        (_lookup(lookup={**LOOKUP, "hint": "x"}), "hint"),
+        (_doc(covers=["Q5"], lookup=LOOKUP), "lookup"),
+    ],
+)
+def test_malformed_lookup_rejected(tmp_path: Path, doc: dict[str, Any], field: str):
+    path = write_task(tmp_path, doc, name="bad")
+    with pytest.raises(TaskFormatError) as exc:
+        load_task(path)
+    assert "bad.yaml" in str(exc.value)
+    assert field in str(exc.value)
+
+
+def test_memory_task_loads_with_its_naive_sql(tmp_path: Path):
+    task = load_task(write_task(tmp_path, _memory()))
+    assert task.suite == "memory"
+    assert task.naive_sql == "select 1 as month, 3 as rev"
+    assert load_task(write_task(tmp_path, _memory(id="m-two", covers=["C25", "Q5"]))).suite == "memory"
+
+
+def test_memory_task_needs_naive_sql(tmp_path: Path):
+    path = write_task(tmp_path, {k: v for k, v in _memory().items() if k != "naive_sql"}, name="bad")
+    with pytest.raises(TaskFormatError) as exc:
+        load_task(path)
+    assert "bad.yaml" in str(exc.value)
+    assert "naive_sql" in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "doc",
+    [_lookup(covers=["C25", "C26"]), _memory(covers=["C25", "fan_out"]), _lookup(covers=["C26", "fan_out"])],
+    ids=["memory-and-explore", "memory-with-a-pitfall", "lookup-with-a-pitfall"],
+)
+def test_memory_and_explore_do_not_mix(tmp_path: Path, doc: dict[str, Any]):
+    path = write_task(tmp_path, doc, name="bad")
+    with pytest.raises(TaskFormatError) as exc:
+        load_task(path)
+    assert "bad.yaml" in str(exc.value)
+    assert "covers" in str(exc.value)
+
+
+def test_answer_with_a_warning_loads(tmp_path: Path):
+    task = load_task(write_task(tmp_path, _doc(covers=["Q26"], expect=WARNING_WITH_ANSWER)))
+    assert task.expect != "match"
+    assert task.expect.warning == "unrelated_dataset"
+    assert task.expect.answer == "match"
+    bare = load_task(write_task(tmp_path, _doc(id="bare", expect={"warning": "broadcast", "message_any": ["x"]})))
+    assert bare.expect != "match"
+    assert bare.expect.answer is None
+
+
+@pytest.mark.parametrize(
+    "expect",
+    [
+        {"error": "SomeError", "message_any": ["x"], "answer": "match"},
+        {"warning": "unrelated_dataset", "message_any": ["x"], "answer": "none"},
+    ],
+    ids=["on-an-error", "unknown-value"],
+)
+def test_misplaced_answer_rejected(tmp_path: Path, expect: dict[str, Any]):
+    path = write_task(tmp_path, _doc(expect=expect), name="bad")
+    with pytest.raises(TaskFormatError) as exc:
+        load_task(path)
+    assert "bad.yaml" in str(exc.value)
+    assert "answer" in str(exc.value)
+
+
+@pytest.mark.parametrize("expect", ["match", WARNING_WITH_ANSWER], ids=["match", "warning-with-answer"])
+def test_required_arguments_load(tmp_path: Path, expect: Any):
+    task = load_task(write_task(tmp_path, _doc(covers=["Q23"], requires_args=["variables"], expect=expect)))
+    assert task.requires_args == ["variables"]
+
+
+@pytest.mark.parametrize(
+    "expect",
+    [{"error": "SomeError", "message_any": ["x"]}, {"warning": "broadcast", "message_any": ["x"]}],
+    ids=["error", "bare-warning"],
+)
+def test_required_arguments_need_a_table(tmp_path: Path, expect: dict[str, Any]):
+    path = write_task(tmp_path, _doc(requires_args=["variables"], expect=expect), name="bad")
+    with pytest.raises(TaskFormatError) as exc:
+        load_task(path)
+    assert "bad.yaml" in str(exc.value)
+    assert "requires_args" in str(exc.value)
+
+
+def test_suite_derivation_with_memory_and_explore():
+    tasks = [
+        make_task(id="a", covers=["Q4"]),
+        make_task(id="b", covers=["Q2", "Q4"]),
+        make_task(id="c", covers=["Q6", "fan_out"]),
+        make_task(id="d", covers=["C25"]),
+        make_task(id="e", covers=["C26"]),
+        Task.model_validate(_jaffle()),
+    ]
+    assert [t.suite for t in tasks] == ["capability", "combo", "trap", "memory", "explore", "jaffle"]
+
+
+def test_profile_scoped_xfail_loads(tmp_path: Path):
+    xfail = {"issue": "DEV-1951", "reason": "no warning yet", "profiles": ["motley", "motley+python"]}
+    task = load_task(write_task(tmp_path, _doc(xfail=xfail)))
+    assert task.xfail is not None
+    assert task.xfail.profiles == ["motley", "motley+python"]
+    assert [task.xfail.applies_to(p) for p in ("motley", "motley+python", "slayer")] == [True, True, False]
+    path = write_task(tmp_path, _doc(xfail={**xfail, "profiles": ["motley", "nope"]}), name="bad")
+    with pytest.raises(TaskFormatError) as exc:
+        load_task(path)
+    assert "bad.yaml" in str(exc.value)

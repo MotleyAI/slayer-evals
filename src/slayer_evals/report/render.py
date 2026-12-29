@@ -11,8 +11,11 @@ from typing import Any
 from slayer_evals.core import (
     ALL_ROWS,
     COVERED_ROWS,
+    LOOKUP_ROW,
+    MEMORY_ROW,
     PITFALLS,
     PROFILE_SPECS,
+    SUITES,
     UNCOVERED_ROWS,
     Profile,
     RunMetadata,
@@ -60,8 +63,18 @@ ROW_TITLES = {
     "Q25": "Explicit aggregate locality",
     "Q26": "Metrics without a join path",
     "Q27": "List columns",
+    "Q28": "Semantic SQL as a query language",
+    "Q29": "Set queries and explicit joins",
+    "Q30": "Time zones and time of day",
+    "Q31": "Queries by concept (ontologies)",
+    "C14": "Custom calendars & granularities",
+    "C17": "Drill-down to records",
+    "C19": "Shared time axis across facts",
+    "C20": "Gap filling / time spine",
+    "C21": "Semi-additive measures",
+    "C25": "Agent memories",
+    "C26": "Smart retrieval",
 }
-SUITES: tuple[Suite, ...] = ("capability", "combo", "trap", "jaffle")
 NON_QUERY_TOOLS = ("submit_answer", "python")
 JAFFLE_NOTE = (
     "Yann's nao-vs-Motley questions over the Jaffle Shop database. Several depend on business rules (revenue is "
@@ -69,10 +82,22 @@ JAFFLE_NOTE = (
     "system prompt, while the SLayer and Motley profiles must find them through search of the stored memories. "
     "Expected failures (xfail) are left out."
 )
+MEMORY_NOTE = (
+    "The `memory` tasks depend on business rules saved as memories in the bench store: the raw-SQL profile receives "
+    "these business rules in its system prompt, so there a task tests following a stated rule, while the SLayer and "
+    "Motley profiles must find them through search."
+)
+EXPLORE_NOTE = (
+    "An `explore` task is a lookup: it passes by naming the right field, dataset or metric, with no query required. "
+    "The lookup of a saved metric fails automatically in the raw-SQL profile (`sql+python`), which has no saved "
+    "metrics."
+)
 CSB = "Correct / single query / both"
 NONE = "—"
 NOTHING = "None."
 ALL = "**all**"
+TUNING = "**tuning**"
+HOLD_OUT = "**hold-out**"
 SIGNAL_LEGEND: dict[StruggleSignal, str] = {
     "help_before_query": "read a help topic before its first query",
     "repeated_error": "two consecutive calls of one tool returned the same error",
@@ -96,6 +121,10 @@ def suite_of(r: TrialResult) -> Suite:
     """The suite of a trial's task (as `Task.suite`), from its dataset and `covers`."""
     if r.dataset == "jaffle":
         return "jaffle"
+    if MEMORY_ROW in r.covers:
+        return "memory"
+    if LOOKUP_ROW in r.covers:
+        return "explore"
     if any(c in PITFALLS for c in r.covers):
         return "trap"
     return "combo" if sum(c in COVERED_ROWS for c in r.covers) >= 2 else "capability"
@@ -122,6 +151,7 @@ FLAGS = (
     ("used_python", "Python"),
     ("raw_sql", "Raw SQL"),
     ("slayer_sql", "SLayer SQL"),
+    ("written_join", "Written join"),
     ("edited_models", "Dataset edits"),
     ("query_errors", "Query errors"),
     ("several_queries", "Several queries"),
@@ -297,7 +327,21 @@ def _by_suite(results: list[TrialResult]) -> list[tuple[str, list[TrialResult]]]
     keyed: list[tuple[str, list[TrialResult]]] = [
         (s, [r for r in results if suite_of(r) == s]) for s in SUITES if s in present
     ]
-    return [*keyed, (ALL, results)]
+    return [*keyed, (ALL, results), *_by_split(results)]
+
+
+def _by_split(results: list[TrialResult]) -> list[tuple[str, list[TrialResult]]]:
+    """The tuning and hold-out parts a run holds trials of; none when some line does not carry its split."""
+    if any(r.holdout is None for r in results):
+        return []
+    parts = [(TUNING, [r for r in results if not r.holdout]), (HOLD_OUT, [r for r in results if r.holdout])]
+    return [(label, rs) for label, rs in parts if rs]
+
+
+def _suite_notes(results: list[TrialResult]) -> list[str]:
+    present = {suite_of(r) for r in results}
+    notes = [note for suite, note in (("memory", MEMORY_NOTE), ("explore", EXPLORE_NOTE)) if suite in present]
+    return [line for note in notes for line in (note, "")]
 
 
 def _pitfall_table(results: list[TrialResult], md: RunMetadata) -> list[str]:
@@ -323,6 +367,7 @@ def _headline(results: list[TrialResult], md: RunMetadata) -> list[str]:
         "",
         *_pivot("Suite", _by_suite(results), md, _csb),
         "",
+        *_suite_notes(results),
         *_pitfall_table(results, md),
         "## Tokens by suite",
         "",
@@ -528,6 +573,7 @@ def _metadata(md: RunMetadata, results: list[TrialResult]) -> list[str]:
         ["Budgets", f"{md.max_turns} turns, {md.timeout_s:g} s per trial"],
         ["Auth", md.auth_mode],
         ["Tool search", "on" if md.tool_search else "off"],
+        *([["Toolset", md.toolset]] if md.toolset else []),
         ["Started", md.started_at.strftime("%Y-%m-%d %H:%M UTC")],
         ["Trials", len(results)],
     ]
@@ -572,7 +618,8 @@ def render_report(run_dir: Path) -> str:
             "A trial passes when its answer is **correct** (the submitted table matches the truth) and is a "
             "**single query**'s result (the own result of one SLayer query or one SQL statement matches the truth, "
             "with no combining or post-processing). The flag columns count trials that used Python, used raw SQL, used "
-            "SLayer SQL, edited datasets, hit query errors or ran several queries; they do not affect passing."
+            "SLayer SQL, wrote a join themselves, edited datasets, hit query errors or ran several queries; they do "
+            "not affect passing."
         ),
         "",
     ]

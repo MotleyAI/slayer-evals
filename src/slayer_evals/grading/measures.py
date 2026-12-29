@@ -61,9 +61,14 @@ def help_reads(call: ToolCall, profile: Profile) -> int:
     return sum(r.startswith(HELP_PREFIX) for r in refs)
 
 
-def _correct(call: ToolCall, task: Task, truth: Table) -> bool:
-    if task.expect != "match":
-        return produced(call, task.expect)
+def _correct(call: ToolCall, task: Task, truth: Table | None) -> bool:
+    """Whether the call alone answers the task; never for a lookup, which has no truth."""
+    if truth is None:
+        return False
+    if task.expect != "match" and not produced(call, task.expect):
+        return False
+    if not task.expects_table:
+        return True
     if call.tool not in QUERY_TOOLS or call.is_error or call.parsed is None:
         return False
     return match_tables(truth, call.parsed, task.compare).ok
@@ -85,7 +90,7 @@ def _exploration(calls: list[ToolCall], first_query: int | None) -> int:
     return sum(c.tool not in (*QUERY_TOOLS, *NON_QUERY_TOOLS) for c in before)
 
 
-def trial_measures(task: Task, truth: Table, trace: Trace, verdict: Verdict) -> TrialMeasures:
+def trial_measures(task: Task, truth: Table | None, trace: Trace, verdict: Verdict) -> TrialMeasures:
     calls = trace.calls
     numbered = list(enumerate(calls, start=1))
     queries = [(i, c) for i, c in numbered if c.tool in QUERY_TOOLS]

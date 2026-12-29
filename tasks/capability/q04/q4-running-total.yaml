@@ -1,5 +1,6 @@
 id: q4-running-total
 covers: [Q4]
+holdout: true
 prompt: >-
   For each month of 2025, show the revenue (the sum of order amounts), the running total of revenue since the start
   of 2025, and the change in revenue from the previous month (this month minus the previous month).

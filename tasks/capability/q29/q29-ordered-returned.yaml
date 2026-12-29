@@ -1,0 +1,14 @@
+id: q29-ordered-returned
+covers: [Q29]
+prompt: >-
+  Show one table with two rows for 2025: a row labelled 'orders' with the total amount ordered (by order date) and a
+  row labelled 'returns' with the total amount returned (by return date). Name the label column kind and the amount
+  column total.
+truth_sql: |
+  select 'orders' as kind, sum(amount) as total from orders
+  where order_date >= date '2025-01-01' and order_date < date '2026-01-01'
+  union all
+  select 'returns' as kind, sum(amount) as total from returns
+  where return_date >= date '2025-01-01' and return_date < date '2026-01-01'
+slayer_query: {"sql": "SELECT 'orders' AS kind, SUM(amount) AS total FROM orders WHERE order_date >= DATE '2025-01-01' AND order_date < DATE '2026-01-01' UNION ALL SELECT 'returns' AS kind, SUM(amount) AS total FROM returns WHERE return_date >= DATE '2025-01-01' AND return_date < DATE '2026-01-01'"}
+compare: {keys: [kind], values: [total]}

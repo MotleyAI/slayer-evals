@@ -78,6 +78,46 @@ CREATE TABLE cities (
   PRIMARY KEY (city, region_id)
 );
 """
+# Account balances, shipping and the `archive` schema, created last so every earlier table stays as it was.
+MORE_SCHEMA = """
+CREATE TABLE accounts (
+  id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers (id), kind VARCHAR, opened_date DATE,
+  credit_limit DOUBLE
+);
+CREATE TABLE account_balances (
+  account_id INTEGER REFERENCES accounts (id), snapshot_date DATE, balance DOUBLE,
+  PRIMARY KEY (account_id, snapshot_date)
+);
+CREATE TABLE carriers (id INTEGER PRIMARY KEY, name VARCHAR, country VARCHAR);
+CREATE TABLE shipments (
+  id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES orders (id), carrier_id INTEGER REFERENCES carriers (id),
+  shipped_date DATE, weight_kg DOUBLE, cost DOUBLE
+);
+CREATE SCHEMA archive;
+CREATE TABLE archive.shipments (
+  id INTEGER PRIMARY KEY, order_id INTEGER, carrier_id INTEGER, shipped_date DATE, weight_kg DOUBLE, cost DOUBLE
+);
+"""
+N_ACCOUNTS = 120
+ACCOUNT_KINDS = ["checking", "savings", "credit"]
+BALANCE_MONTHS = [(y, m) for y in (2024, 2025) for m in range(1, 13)]
+SKIPPED_SNAPSHOT_RATE = 0.04
+# This account has no snapshot on the quarter end 2024-06-30, inside its range.
+NO_QUARTER_END_ACCOUNT = 1
+NO_QUARTER_END = dt.date(2024, 6, 30)
+# The last carrier is the company's own fleet.
+CARRIERS = [
+    (1, "Nordpost", "Norway"),
+    (2, "Alpine Freight", "Austria"),
+    (3, "Tejo Express", "Portugal"),
+    (4, "Via Appia Cargo", "Italy"),
+    (5, "Own Fleet", None),
+]
+CARRIER_WEIGHTS = [0.3, 0.25, 0.2, 0.15, 0.1]
+SHIPPED_RATE = 0.6
+N_ARCHIVED_SHIPMENTS = 400
+ARCHIVE_START = dt.date(2021, 1, 1)
+ARCHIVE_DAYS = 730
 CATEGORIES = ["Books", "Garden", "Kitchen", "Toys", "Tools"]
 N_PRODUCTS = 20
 ITEM_COUNTS = ([1, 2, 3, 4], [0.35, 0.3, 0.2, 0.15])
@@ -200,9 +240,13 @@ def _returns(seed: int, orders: list[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
         drafts.append((when, customer, round(amount * rng.choice([1.0, 0.5, 0.25]), 2)))
     drafts.sort(key=lambda d: (d[0], d[1], d[2]))
     rows: list[tuple[Any, ...]] = [(i, c, a, d) for i, (d, c, a) in enumerate(drafts, start=1)]
-    rows.append((9001, None, 15.0, dt.date(2025, 2, 20)))
-    rows.append((9002, NULL_REGION_CUSTOMER, 10.0, dt.date(2025, 1, 15)))
-    rows.append((9003, 1, 40.0, dt.date(GAP_MONTH[0], GAP_MONTH[1], 12)))
+    rows.extend(
+        [
+            (9001, None, 15.0, dt.date(2025, 2, 20)),
+            (9002, NULL_REGION_CUSTOMER, 10.0, dt.date(2025, 1, 15)),
+            (9003, 1, 40.0, dt.date(GAP_MONTH[0], GAP_MONTH[1], 12)),
+        ]
+    )
     return rows
 
 
@@ -260,9 +304,66 @@ def _campaign_members(seed: int) -> list[tuple[Any, ...]]:
 
 def _cities() -> list[tuple[Any, ...]]:
     def size(population: int) -> str:
-        return "large" if population >= 500_000 else "medium" if population >= 100_000 else "small"
+        if population >= 500_000:
+            return "large"
+        return "medium" if population >= 100_000 else "small"
 
     return [(city, region, population, size(population)) for city, region, population in CITY_ROWS]
+
+
+def _month_end(year: int, month: int) -> dt.date:
+    first_of_next = dt.date(year + month // 12, month % 12 + 1, 1)
+    return first_of_next - dt.timedelta(days=1)
+
+
+def _accounts(seed: int) -> list[tuple[Any, ...]]:
+    rng = _rng(seed, "accounts")
+    rows = []
+    for aid in range(1, N_ACCOUNTS + 1):
+        opened = dt.date(2024, 1, 1) + dt.timedelta(days=rng.randrange(0, 300))
+        limit = float(rng.choice([500, 1000, 2500, 5000, 10000]))
+        rows.append((aid, rng.randrange(1, N_CUSTOMERS + 1), rng.choice(ACCOUNT_KINDS), opened, limit))
+    return rows
+
+
+def _account_balances(seed: int, accounts: list[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
+    """One snapshot per account and month end from its opening month on, a few skipped."""
+    rng = _rng(seed, "account_balances")
+    rows = []
+    for aid, _, _, opened, _ in accounts:
+        balance = round(rng.uniform(200, 5000), 2)
+        for year, month in BALANCE_MONTHS:
+            day = _month_end(year, month)
+            if day < opened:
+                continue
+            balance = round(max(0.0, balance + rng.uniform(-600, 700)), 2)
+            skipped = rng.random() < SKIPPED_SNAPSHOT_RATE
+            if skipped or (aid == NO_QUARTER_END_ACCOUNT and day == NO_QUARTER_END):
+                continue
+            rows.append((aid, day, balance))
+    return rows
+
+
+def _shipment(rng: random.Random, sid: int, order_id: int, day: dt.date) -> tuple[Any, ...]:
+    carrier = rng.choices([c[0] for c in CARRIERS], weights=CARRIER_WEIGHTS)[0]  # NOSONAR(S2245) - seeded test data
+    weight = round(rng.uniform(0.2, 30.0), 1)
+    return (sid, order_id, carrier, day, weight, round(4.0 + weight * rng.uniform(0.6, 1.4), 2))
+
+
+def _shipments(seed: int, orders: list[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
+    rng = _rng(seed, "shipments")
+    rows = []
+    for order_id, _, _, status, day in sorted(orders, key=lambda o: o[0]):
+        if status == "ok" and day.year == 2025 and rng.random() < SHIPPED_RATE:
+            rows.append(_shipment(rng, len(rows) + 1, order_id, day + dt.timedelta(days=rng.randint(0, 5))))
+    return rows
+
+
+def _archived_shipments(seed: int) -> list[tuple[Any, ...]]:
+    """Shipments of before the order history: ids and order ids from 100001 up, 2021 and 2022."""
+    rng = _rng(seed, "archive_shipments")
+    days = sorted(ARCHIVE_START + dt.timedelta(days=rng.randrange(ARCHIVE_DAYS)) for _ in range(N_ARCHIVED_SHIPMENTS))
+    return [_shipment(rng, 100_001 + k, 100_001 + k, day) for k, day in enumerate(days)]
 
 
 def build_database(path: Path, seed: int = DEFAULT_SEED) -> Path:
@@ -271,7 +372,7 @@ def build_database(path: Path, seed: int = DEFAULT_SEED) -> Path:
     orders = _orders(seed)
     con = duckdb.connect(str(path))
     try:
-        for stmt in (s.strip() for s in (SCHEMA + EXTRA_SCHEMA).split(";")):
+        for stmt in (s.strip() for s in (SCHEMA + EXTRA_SCHEMA + MORE_SCHEMA).split(";")):
             if stmt:
                 con.execute(stmt)
         con.executemany("INSERT INTO regions VALUES (?, ?)", REGIONS)
@@ -286,6 +387,12 @@ def build_database(path: Path, seed: int = DEFAULT_SEED) -> Path:
         con.executemany("INSERT INTO campaigns VALUES (?, ?, ?, ?)", CAMPAIGNS)
         con.executemany("INSERT INTO campaign_members VALUES (?, ?, ?)", _campaign_members(seed))
         con.executemany("INSERT INTO cities VALUES (?, ?, ?, ?)", _cities())
+        accounts = _accounts(seed)
+        con.executemany("INSERT INTO accounts VALUES (?, ?, ?, ?, ?)", accounts)
+        con.executemany("INSERT INTO account_balances VALUES (?, ?, ?)", _account_balances(seed, accounts))
+        con.executemany("INSERT INTO carriers VALUES (?, ?, ?)", CARRIERS)
+        con.executemany("INSERT INTO shipments VALUES (?, ?, ?, ?, ?, ?)", _shipments(seed, orders))
+        con.executemany("INSERT INTO archive.shipments VALUES (?, ?, ?, ?, ?, ?)", _archived_shipments(seed))
         con.execute("CHECKPOINT")
     finally:
         con.close()

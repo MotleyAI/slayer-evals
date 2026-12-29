@@ -18,7 +18,16 @@ from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, ResultMessage,
 from slayer_evals.agents.sandbox import run_python
 from slayer_evals.agents.sql import SQL_DESCRIPTION, SQL_TOOL, run_sql
 from slayer_evals.agents.trace import PYTHON_TOOL, normalize_messages, transcript_line
-from slayer_evals.core import PROFILE_SPECS, AgentInput, AgentOutcome, EndReason, Profile, PythonAudit, Submission
+from slayer_evals.core import (
+    PROFILE_SPECS,
+    AgentInput,
+    AgentOutcome,
+    EndReason,
+    Profile,
+    PythonAudit,
+    Submission,
+    Toolset,
+)
 
 SLAYER_SERVER = "slayer"
 MOTLEY_SERVER = "motley"
@@ -137,9 +146,12 @@ def slayer_server_env(environ: Mapping[str, str], now: dt.date | None = None) ->
     return env
 
 
-def slayer_server_argv(command: Sequence[str], store_dir: Path, profile: Profile) -> list[str]:
-    """The SLayer MCP server's command line for `profile` on `store_dir`."""
-    return [*command, "mcp", "--storage", str(store_dir), *PROFILE_SPECS[profile].server_args]
+def slayer_server_argv(
+    command: Sequence[str], store_dir: Path, profile: Profile, toolset: Toolset | None = None
+) -> list[str]:
+    """The SLayer MCP server's command line for `profile` on `store_dir`, with the run's toolset when it has one."""
+    tail = ["--toolset", toolset] if toolset else []
+    return [*command, "mcp", "--storage", str(store_dir), *PROFILE_SPECS[profile].server_args, *tail]
 
 
 def _text(text: str, is_error: bool = False) -> dict[str, Any]:
@@ -233,7 +245,7 @@ class ClaudeAgent:
             return {"type": "http", "url": inp.env.motley_url, "headers": {USER_ID_HEADER: inp.env.motley_user_id}}
         env = slayer_server_env(os.environ, now=inp.env.now)
         # The CLI hands its whole environment to stdio servers, so `env -i` is what enforces the allow-list.
-        argv = slayer_server_argv(inp.env.slayer_command, inp.env.store_dir, inp.profile)
+        argv = slayer_server_argv(inp.env.slayer_command, inp.env.store_dir, inp.profile, inp.env.toolset)
         return {
             "type": "stdio",
             "command": ENV_BIN,
@@ -341,7 +353,8 @@ class ClaudeAgent:
                 end_reason = "submitted" if collector.submission is not None else "timeout"
             except ServerCheckError as exc:
                 error = str(exc)
-            except Exception as exc:  # noqa: BLE001 - any SDK or transport failure ends the trial, keeping what streamed so far
+            # Any SDK or transport failure ends the trial, keeping what streamed so far.
+            except Exception as exc:  # noqa: BLE001
                 end_reason = "submitted" if collector.submission is not None else "error"
                 error = f"{type(exc).__name__}: {exc}"
             finally:

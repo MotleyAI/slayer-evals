@@ -38,6 +38,7 @@ flowchart TD
   runner --> report
   runner --> tasks
   tasks --> core
+  tasks --> grading
 ```
 <!-- /likec4:python -->
 
@@ -50,11 +51,11 @@ flowchart TD
 3. Agent-agnostic: nothing outside `agents` reads agent SDK objects. [enforced: arch_check:model-truth]
 4. Hermetic sessions: a session loads exactly its profile's MCP servers, with sanitized subprocess environments.
    [enforced: test:tests/test_agent_options.py]
-5. Reproducible data: the same seed yields the same tables, and truth comes from the built database, never typed by
-   hand. [enforced: test:tests/test_dataset.py]
+5. Reproducible data: the same seed yields the same tables, and a question's truth comes from the built database,
+   never typed by hand. [enforced: test:tests/test_dataset.py]
 6. Fix the surface, not the eval: prompts stay generic and capability-neutral. [review]
-7. Proven tasks: every task has a single SLayer query that answers it, and every trap a naive SQL query that misses it.
-   [enforced: test:tests/test_task_proofs.py]
+7. Proven tasks: every question has a single SLayer query that answers it, every lookup a reference that exists in its
+   store, and every trap a naive SQL query that misses it. [enforced: test:tests/test_task_proofs.py]
 
 ## Rationale
 

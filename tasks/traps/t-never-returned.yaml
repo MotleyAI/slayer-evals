@@ -1,5 +1,6 @@
 id: t-never-returned
 covers: [Q10, not_in_null]
+holdout: true
 prompt: >-
   For each customer tier, how many customers have never made a return?
 truth_sql: |

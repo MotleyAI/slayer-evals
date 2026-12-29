@@ -14,6 +14,8 @@ from slayer_evals.report import write_report
 from slayer_evals.runner import (
     DEFAULT_MODEL,
     SELECTABLE_PROFILES,
+    SPLITS,
+    TOOLSETS,
     AuthError,
     MotleyWarmUpError,
     RunConfig,
@@ -21,13 +23,17 @@ from slayer_evals.runner import (
     run_benchmark,
 )
 from slayer_evals.tasks import (
+    PRIVATE_TERMS,
     SUITE_DIRS,
     TRUTH_DIR,
     SnapshotDriftError,
     TaskFormatError,
     TruthError,
     check_coverage,
+    check_explore_prompts,
+    check_holdout,
     check_layout,
+    check_private_terms,
     check_prompts,
     check_snapshots,
     check_truth_sizes,
@@ -78,6 +84,12 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--rows", type=_csv, default=[], help="comma-separated rows, e.g. Q1,Q4: tasks covering any of them")
     r.add_argument("--suites", type=_csv, default=[], help=f"comma-separated, from {', '.join(SUITE_DIRS)}")
     r.add_argument(
+        "--split",
+        choices=SPLITS,
+        default="all",
+        help="tune (the tasks not marked hold-out), holdout (the tasks marked hold-out) or all (default)",
+    )
+    r.add_argument(
         "--profiles",
         type=_csv,
         default=RunConfig().profiles,
@@ -94,6 +106,11 @@ def _parser() -> argparse.ArgumentParser:
         choices=["on", "off"],
         default="on",
         help="the client's tool search: on (tools load on demand) or off (the full tool list is sent upfront)",
+    )
+    r.add_argument(
+        "--toolset",
+        choices=TOOLSETS,
+        help="the --toolset passed to every SLayer server of the run (default: none passed)",
     )
     r.add_argument("--slayer-command", type=shlex.split, help="SLayer executable to test, e.g. a local checkout")
     r.add_argument("--motley-url", default=RunConfig().motley_url, help="Motley MCP endpoint for the Motley profiles")
@@ -128,7 +145,15 @@ def _truth(args: argparse.Namespace) -> int:
         print(f"wrote {len(truths)} truth snapshots to {snapshot_dir}")
     else:
         check_snapshots(truths, snapshot_dir)
-    problems = check_coverage(tasks) + check_layout(args.tasks_dir) + check_prompts(tasks) + check_truth_sizes(truths)
+    problems = (
+        check_coverage(tasks)
+        + check_layout(args.tasks_dir)
+        + check_holdout(tasks)
+        + check_prompts(tasks)
+        + check_private_terms(tasks, PRIVATE_TERMS)
+        + check_explore_prompts(tasks)
+        + check_truth_sizes(truths, exempt=[t.id for t in tasks if t.many_rows])
+    )
     for problem in problems:
         print(f"warning: {problem}", file=sys.stderr)
     print(f"{len(tasks)} tasks, snapshots {'written' if args.write else 'up to date'}")
@@ -146,6 +171,7 @@ def _run(args: argparse.Namespace) -> int:
         task_ids=args.tasks,
         rows=args.rows,
         suites=args.suites,
+        split=args.split,
         profiles=args.profiles,
         models=args.models,
         n=args.trials,
@@ -158,6 +184,7 @@ def _run(args: argparse.Namespace) -> int:
         motley_seed_command=args.motley_seed_cmd,
         motley_slayer_version=args.motley_slayer_version,
         tool_search=args.tool_search == "on",
+        toolset=args.toolset,
     )
     run_dir = run_benchmark(cfg)
     print(f"run written to {run_dir} (report: {run_dir / 'report.md'})")

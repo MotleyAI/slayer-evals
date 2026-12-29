@@ -1,0 +1,12 @@
+name: shipments
+source: archive.shipments
+primary_key:
+- id
+fields:
+- {name: id, datatype: Float}
+- {name: order_id, datatype: Float}
+- {name: carrier_id, datatype: Float}
+- {name: shipped_date, datatype: Date}
+- {name: weight_kg, datatype: Float}
+- {name: cost, datatype: Float}
+default_time_dimension: shipped_date

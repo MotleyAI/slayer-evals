@@ -1,0 +1,21 @@
+id: t-campaign-window-per-member
+covers: [Q29, chasm]
+holdout: true
+prompt: >-
+  For each campaign, take all orders (of any customer) placed in the 30 days starting on the campaign's start date,
+  and show the campaign name with the total amount of those orders divided by the number of members of the campaign.
+truth_sql: |
+  with o as (select c.id, sum(o.amount) as amount from campaigns c
+             join orders o on o.order_date >= c.start_date and o.order_date < c.start_date + interval 30 day
+             group by 1),
+       m as (select campaign_id as id, count(*) as members from campaign_members group by 1)
+  select c.name as campaign, o.amount / m.members as amount_per_member
+  from campaigns c join o using (id) join m using (id)
+slayer_query: {"query": {"population": {"dataset": "campaigns", "alias": "c", "joins": [{"type": "inner", "dataset": "orders", "alias": "o", "on": "o.order_date >= c.start_date and date_diff('day', c.start_date, o.order_date) < 30"}, {"type": "inner", "dataset": "campaign_members", "alias": "m", "on": "m.campaign_id = c.id"}]}, "dimensions": ["c.name"], "metrics": [{"metric": "o.aov * count_distinct(o.id) / count_distinct(m.customer_id)", "alias": "amount_per_member"}]}}
+naive_sql: |
+  select c.name as campaign, sum(o.amount) / count(m.customer_id) as amount_per_member
+  from campaigns c
+  join orders o on o.order_date >= c.start_date and o.order_date < c.start_date + interval 30 day
+  join campaign_members m on m.campaign_id = c.id
+  group by 1
+compare: {keys: [campaign], values: [amount_per_member]}

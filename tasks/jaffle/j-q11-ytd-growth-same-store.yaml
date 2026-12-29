@@ -1,5 +1,6 @@
 id: j-q11-ytd-growth-same-store
 dataset: jaffle
+holdout: true
 prompt: >-
   How much did revenue grow this year to date versus the same period last year, and how much of that growth is
   same-store? Answer with one row: last year's and this year's revenue in dollars, each up to the same day of the

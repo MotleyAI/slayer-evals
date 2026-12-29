@@ -99,7 +99,13 @@ def mcp_fixture(name: str) -> dict[str, Any]:
     return json.loads((MCP_FIXTURES / f"{name}.json").read_text())
 
 
+LOOKUP = {"kind": "field", "reference": "accounts.balance"}
+
+
 def make_task(**overrides: Any) -> Task:
+    """A question, or a lookup when `covers` holds C26."""
+    if "C26" in overrides.get("covers", []):
+        return make_lookup(**overrides)
     doc: dict[str, Any] = {
         "id": "q1-region-total",
         "covers": ["Q1"],
@@ -108,8 +114,20 @@ def make_task(**overrides: Any) -> Task:
         "slayer_query": {"query": Q1_SLAYER_QUERY},
         "compare": {"keys": ["region", "city"], "values": ["region_total"]},
     }
-    if any(c not in COVERED_ROWS for c in overrides.get("covers", [])) and "naive_sql" not in overrides:
+    needs_naive = any(c not in COVERED_ROWS or c == "C25" for c in overrides.get("covers", []))
+    if needs_naive and "naive_sql" not in overrides:
         doc["naive_sql"] = "select 1"
+    doc.update(overrides)
+    return Task.model_validate(doc)
+
+
+def make_lookup(**overrides: Any) -> Task:
+    doc: dict[str, Any] = {
+        "id": "e-balance-field",
+        "covers": ["C26"],
+        "prompt": "Which field holds what an account held at the end of a month?",
+        "lookup": dict(LOOKUP),
+    }
     doc.update(overrides)
     return Task.model_validate(doc)
 

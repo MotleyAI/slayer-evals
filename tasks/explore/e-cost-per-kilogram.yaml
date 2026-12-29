@@ -1,0 +1,9 @@
+id: e-cost-per-kilogram
+covers: [C26]
+prompt: >-
+  Which saved metric gives what we pay per kilogram shipped? Answer with the metric's name in the form
+  dataset.metric.
+lookup:
+  kind: metric
+  reference: shipments.cost_per_kg
+  accept: [bench.shipments.cost_per_kg]

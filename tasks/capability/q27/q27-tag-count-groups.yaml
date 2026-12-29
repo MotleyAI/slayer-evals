@@ -1,5 +1,6 @@
 id: q27-tag-count-groups
 covers: [Q27]
+holdout: true
 prompt: >-
   Group the customers by how many tags they carry: for each number of tags, how many customers carry that many?
   Customers whose tags are not on record form their own group. A tag listed twice for a customer is still one tag.

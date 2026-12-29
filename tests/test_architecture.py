@@ -12,7 +12,7 @@ NODES = ("core", "dataset", "tasks", "grading", "agents", "runner", "report", "c
 ALLOWED = {
     "core": set(),
     "dataset": {"core"},
-    "tasks": {"core"},
+    "tasks": {"core", "grading"},
     "grading": {"core"},
     "agents": {"core"},
     "runner": {"core", "dataset", "tasks", "agents", "grading", "report"},

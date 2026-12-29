@@ -1,0 +1,12 @@
+id: c-region-share-rank
+covers: [Q2, Q14]
+prompt: >-
+  For each city, show its revenue (the sum of order amounts), its share of the revenue of its region, and its position
+  within its region when the region's cities are ordered by that share, largest first (1 for the largest). A city
+  name that occurs in two regions is two cities; leave out orders whose customer has no known region.
+truth_sql: |
+  with c as (select region, city, sum(amount) as revenue from orders_flat where region is not null group by 1, 2),
+       s as (select *, revenue / sum(revenue) over (partition by region) as share from c)
+  select region, city, revenue, share, rank() over (partition by region order by share desc) as position from s
+slayer_query: {"query": {"population": "orders", "dimensions": ["customers.regions.name", "customers.city"], "metrics": [{"metric": "sum(orders.amount)", "alias": "revenue"}, {"metric": "revenue / sum(orders.amount, partition_by=customers.regions.name)", "alias": "share"}, {"metric": "rank(share, direction='desc', partition_by=customers.regions.name)", "alias": "position"}], "filters": ["customers.region_id is not null"]}}
+compare: {keys: [region, city], values: [revenue, share, position]}

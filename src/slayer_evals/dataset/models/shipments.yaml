@@ -1,0 +1,18 @@
+name: shipments
+source: shipments
+primary_key:
+- id
+fields:
+- {name: id, datatype: Float}
+- {name: order_id, datatype: Float}
+- {name: carrier_id, datatype: Float}
+- {name: shipped_date, datatype: Date}
+- {name: weight_kg, datatype: Float}
+- {name: cost, datatype: Float}
+metrics:
+- {expression: sum(cost) / sum(weight_kg), name: cost_per_kg}
+- {expression: sum(cost) / count(*), name: avg_cost}
+relationships:
+- {to: orders, from_columns: [order_id], to_columns: [id], cardinality: many_to_one}
+- {to: carriers, from_columns: [carrier_id], to_columns: [id], cardinality: many_to_one}
+default_time_dimension: shipped_date

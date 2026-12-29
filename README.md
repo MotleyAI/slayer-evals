@@ -30,24 +30,42 @@ A trial passes when both hold. **Correct is the comparison across profiles**: on
 almost any answer, so single query is easier for the SQL agent than for the SLayer agents, which need the DSL to do
 the same in one query. The report also counts informational flags per trial — used Python, used raw SQL (the `sql`
 tool, or SQL over the source tables handed to SLayer), used SLayer SQL (a `query` given a SLayer SQL statement, which
-is not raw SQL), edited datasets, hit query errors, ran several queries — which do not affect passing; every trace and
-full session transcript is kept for finer diagnosis. The grader is pure and deterministic, and matches
-columns by name first and by values second, so agents may name their columns freely.
+is not raw SQL), wrote a join itself (in a statement or in a query's population), edited datasets, hit query errors,
+ran several queries — which do not affect passing; every trace and full session transcript is kept for finer
+diagnosis. The grader is pure and deterministic, and matches columns by name first and by values second, so agents
+may name their columns freely.
+
+Three kinds of task are graded a little differently:
+
+* a **lookup** (the `explore` suite) asks which field, dataset or saved metric holds a business concept. It has no
+  truth table: it is correct when the submission is one cell naming the reference (case, surrounding quotes and
+  backticks ignored), and its single-query verdict equals its correct verdict;
+* a task with `requires_args` also needs the answering `query` call to have passed those top-level arguments (the
+  saved query with a placeholder needs `variables`); `sql+python` ignores it;
+* a warning task with `answer: match` needs all three: the table matches, the message names the problem, and a call
+  returned the warning. Its single query is one call that both matches and carries the warning.
 
 ## Suites
 
-Tasks fall into four suites. Three run on the benchmark's own database and follow from what they cover:
+Tasks fall into six suites, 129 tasks in all. Five run on the benchmark's own database and follow from what they
+cover:
 
-* **capability** — one row of the feature matrix below each (`tasks/capability/`, 34 tasks).
-* **combo** — two or three rows at once, with a simple SLayer query still answering them (`tasks/combo/`, 15 tasks).
+* **capability** — one row of the feature matrix below each (`tasks/capability/`, 45 tasks).
+* **combo** — two or three rows at once, with a simple SLayer query still answering them (`tasks/combo/`, 28 tasks).
 * **trap** — a row plus a *pitfall*: a question whose straightforward SQL silently returns wrong numbers
-  (`tasks/traps/`, 21 tasks).
+  (`tasks/traps/`, 26 tasks).
+* **memory** — a question whose answer depends on a business rule saved as a memory in the store, such as what an
+  "active customer" is (`tasks/memory/`, 3 tasks, row C25). Each carries the `naive_sql` that ignores the rule, proven
+  wrong. In `sql+python` the agent gets the bench rules as text in its system prompt, as on the Jaffle Shop.
+* **explore** — a lookup: name the field, the dataset or the saved metric that holds a business concept, among
+  look-alikes (`tasks/explore/`, 3 tasks, row C26). No query is needed; the saved-metric lookup fails automatically
+  in `sql+python`, which has no saved metrics.
 
 | Pitfall | The naive SQL… | Task(s) |
 | --- | --- | --- |
-| `fan_out` | sums a one-side amount after joining a many side | `t-fan-out-items`, `t-fan-out-credit` |
+| `fan_out` | sums a one-side amount after joining a many side | `t-fan-out-items`, `t-fan-out-credit`, `t-aov-per-category` |
 | `count_after_join` | counts rows after a one-to-many join instead of entities | `t-count-after-join` |
-| `chasm` | joins two independent facts through their shared parent | `t-chasm` |
+| `chasm` | joins two independent facts through their shared parent | `t-chasm`, `t-campaign-window-per-member` |
 | `bridge` | joins through a many-to-many membership table | `t-bridge-email` |
 | `non_unique_key` | joins on a column that is only part of the key | `t-city-size` |
 | `outer_join_filter` | filters the outer side of a left join in `WHERE` | `t-zero-regions` |
@@ -64,11 +82,21 @@ Tasks fall into four suites. Three run on the benchmark's own database and follo
 | `unnest_fan_out` | sums an entity-level amount after unnesting its list | `t-tagged-credit` |
 | `null_element` | uses `<> ALL` / `NOT IN` over a list holding a NULL element, which drops the row | `t-without-vip` |
 | `same_element_and` | requires two values of one unnested element (`tag = 'x' AND tag = 'y'`), which matches nothing | `t-vip-and-eu-region` |
+| `utc_bucketing` | buckets UTC timestamps by hour or day without converting to the asked time zone | `t-la-hours` |
+| `missing_inner_periods` | averages over the periods that have rows, leaving the empty ones out | `t-daily-orders-empty-days` |
+| `additive_over_time` | sums a balance over every snapshot of a period instead of taking the last one | `t-quarter-end-balance` |
 
 Prompts state what the answer should contain but never the pitfall's mechanism.
 
-The fourth suite, **jaffle**, runs on a second database (`tasks/jaffle/`, 24 tasks): see [Jaffle Shop
+The sixth suite, **jaffle**, runs on a second database (`tasks/jaffle/`, 24 tasks): see [Jaffle Shop
 sub-suite](#jaffle-shop-sub-suite).
+
+### Hold-out split
+
+A third of each suite is marked `holdout: true` in its task file (drawn once per suite with a fixed seed). A round of
+tuning SLayer's MCP surface reads only the rest: `--split tune` runs the tasks not marked, `--split holdout` those
+marked, and `--split all` (the default) both. Results lines record the mark and the report adds a **tuning** and a
+**hold-out** row to its suite tables, so a gain that does not carry over to the hold-out shows up as overfitting.
 
 ## Covered rows
 
@@ -102,10 +130,25 @@ capabilities](https://motley.ai/blog-posts/four-open-source-semantic-layers-54-c
 | Q25 | Explicit aggregate locality | `q25-credit-per-order` |
 | Q26 | Metrics without a join path | `q26-events-per-customer` |
 | Q27 | List columns | `q27-vip-customers`, `q27-vip-and-eu`, `q27-vip-or-partner`, `q27-customers-per-tag`, `q27-region-distinct-tags`, `q27-region-tag-set`, `q27-tag-count-groups`, `q27-category-ratings` |
+| Q29 | Set queries and explicit joins | `q29-both-years`, `q29-ordered-returned`, `q29-returned-after-order` |
+| Q30 | Time zones and time of day | `q30-after-quarter-past-nine`, `t-la-hours` |
+| C14 | Custom calendars & granularities | `c-fiscal-year-prior`, `c-quarter-hour-amounts` |
+| C17 | Drill-down to records | `c17-top-city-orders` |
+| C19 | Shared time axis across facts | `c-month-revenue-events`, `c-ordered-returned-months` |
+| C20 | Gap filling / time spine | `c-order-streak`, `t-daily-orders-empty-days` |
+| C21 | Semi-additive measures | `t-quarter-end-balance` |
+| C25 | Agent memories | `m-active-customers`, `m-shipping-spend`, `m-shipped-tonnage` |
+| C26 | Smart retrieval | `e-month-end-holdings`, `e-delivery-companies`, `e-cost-per-kilogram` |
 
-Most rows are also covered by combo and trap tasks; the report counts a task under every row it covers. Two rows
-are deliberately left out: **Q19** (the agent and API surface — every task already exercises it) and **Q22**
-(nested source data — SLayer does not support it). Tasks marked `xfail` run but are reported separately until the
+The newer capability tasks on older rows: `q4-monthly-all-years` (an answer of more than 20 rows), `q8-archive-shipments`
+(a table name that exists in two datasources), `q17-period-share` (a saved metric that divides by its period's total),
+`q21-period-label` (a formatted period label), `q23-tier-revenue` (a saved query with a `{tier}` placeholder) and
+`q26-events-beside-regions` (an answer that comes with a warning).
+
+Most rows are also covered by combo and trap tasks; the report counts a task under every row it covers. Four rows
+are deliberately left out: **Q19** (the agent and API surface — every task already exercises it), **Q22**
+(nested source data — SLayer does not support it), **Q28** (semantic SQL is the `slayer-sql` profile run over every
+task, not a task) and **Q31** (queries by concept). Tasks marked `xfail` run but are reported separately until the
 linked issue is fixed. A relative-date task ("last three months") pins its "today" with `now`: the agent's prompt
 starts with "Today is …", and SLayer's clock (`SLAYER_NOW`) is set to that date for its trials and its proof.
 
@@ -167,11 +210,13 @@ Use `--api-key-auth` with an API key. The auth mode is never guessed from whiche
 The run writes `runs/<timestamp>/` with `report.md`, `results.jsonl`, `metadata.json`, one normalized trace per trial
 in `traces/` and the full session transcript (every message and tool call) in `transcripts/`.
 
-Useful flags: `--tasks q1-region-total,q4-running-total`, `--suites jaffle,trap`, `--profiles slayer`, `--models claude-opus-5-5`,
+Useful flags: `--tasks q1-region-total,q4-running-total`, `--suites jaffle,trap`, `--rows Q4,C21`,
+`--split tune|holdout|all` (see [Hold-out split](#hold-out-split)), `--profiles slayer`, `--models claude-opus-5-5`,
 `--trials 3` with `--mode repeat` (N trials each) or `--mode until-pass` (stop at the first pass),
-`--concurrency 3`, `--max-turns 60`, `--timeout 900`, `--tool-search on|off` (see [Profiles](#profiles)), and
-`--slayer-command "/path/to/your/slayer"` to test a local SLayer checkout. By default the run uses SLayer 2.5.0, the
-release the benchmark pins.
+`--concurrency 3`, `--max-turns 60`, `--timeout 900`, `--tool-search on|off` (see [Profiles](#profiles)),
+`--toolset all|query` (passed as `--toolset` to every SLayer server of the run, for a SLayer that has the flag; none is
+passed by default), and `--slayer-command "/path/to/your/slayer"` to test a local SLayer checkout. By default the run
+uses SLayer 2.5.0, the release the benchmark pins.
 
 A run builds the datasets its tasks need (about a minute for the Jaffle Shop). To build them once and reuse them, run
 `poetry run slayer-evals build --out data`, which writes one directory per dataset, `data/bench/` and `data/jaffle/`
@@ -271,8 +316,9 @@ call, its turn, estimated result tokens and elapsed time, for finer analysis tha
 
 ## Baseline
 
-`results/baseline/` holds a committed run of every task of every suite in all five profiles with Claude Opus 5.5,
-run on 17 Nov 2026: its [report](results/baseline/report.md), results and normalized traces. It is a **single-trial
+`results/baseline/` holds a committed run of the 94 tasks the benchmark held then (the capability, combo, trap and
+jaffle suites; the memory and explore suites and the tasks for SLayer 2.2 to 2.5 came later and are not in it) in all
+five profiles with Claude Opus 5.5, run on 17 Nov 2026: its [report](results/baseline/report.md), results and normalized traces. It is a **single-trial
 snapshot**: each task ran once per profile, so individual rates are noisy; use `--trials` for stable numbers. It
 predates the move to SLayer 2.5 and the flavoured profiles: the SLayer and SQL profiles ran on SLayer 1.8.5, the
 version the benchmark pinned then, with tool search on, and the Motley profiles ran against a local Motley backend
@@ -319,8 +365,8 @@ parses SLayer's `query` output and the `sql` tool's output for your trace.
 
 ## Adding a task
 
-A task is one YAML file under the folder of its suite (`tasks/capability/`, `tasks/combo/`, `tasks/traps/` or
-`tasks/jaffle/`):
+A task is one YAML file under the folder of its suite (`tasks/capability/`, `tasks/combo/`, `tasks/traps/`,
+`tasks/memory/`, `tasks/explore/` or `tasks/jaffle/`):
 
 ```yaml
 id: t-chasm
@@ -341,15 +387,23 @@ naive_sql: |
 compare: {keys: [region], values: [ordered, returned]}
 ```
 
-`covers` lists the rows (Q1–Q27 except Q19 and Q22) and pitfall kinds the task exercises; the suite follows from it.
-A Jaffle Shop task instead says `dataset: jaffle` and has no `covers`.
+`covers` lists the rows (Q1–Q30 except Q19, Q22 and Q28, and C14, C17, C19, C20, C21, C25, C26) and pitfall kinds the
+task exercises; the suite follows from it. A Jaffle Shop task instead says `dataset: jaffle` and has no `covers`.
 `slayer_query` is the intended SLayer query, in the arguments of SLayer's MCP `query` tool and in SLayer 2.x spelling
 (a proof whose result carries SLayer's `deprecated_input` warning fails); `naive_sql` (one statement or a list) is
-required on traps and forbidden elsewhere. `now: 2026-01-15` pins a relative-date task's "today". `compare` sets the key and value columns, `tolerance`,
+required on traps and memory tasks and forbidden elsewhere. `now: 2026-01-15` pins a relative-date task's "today". `compare` sets the key and value columns, `tolerance`,
 `ordered`, `columns_exact`, `null_as_zero` (NULL equals 0 in value columns) and `extra_zero_rows` (an extra row for an
 empty group, all 0 or NULL, is ignored, for a question that asks after every group). `expect` turns the task into a refusal
-or warning task (one kind or a list), `uses_saved` names the saved SLayer definitions the prompt relies on, and `xfail`
-links an issue. Prompts must stay capability-neutral and must not hint at a pitfall (a test enforces a whole-word
+or warning task (one kind or a list; `answer: match` on a warning also asks for the matching table), `uses_saved`
+names the saved SLayer definitions the prompt relies on, `requires_args` the top-level `query` arguments the answering
+call must pass, `many_rows: true` marks a truth of 21 to 1,000 rows (its reference sets a `limit`), `holdout: true`
+puts the task in the hold-out part (keep each suite's share at a third), and `xfail` links an issue. A lookup (a task
+covering C26) has none of the question fields: it has `lookup: {kind: field | dataset | metric, reference:
+<dataset>.<name>, accept: [...]}`, where each `accept` entry is the reference with path segments in front, and its
+prompt must not contain the name. A memory task (C25) relies on a memory under
+`src/slayer_evals/dataset/bench_store/memories/`, with the same rule in plain SQL terms in
+`src/slayer_evals/dataset/bench_rules.md`; the business terms of memory and explore tasks are listed in
+`PRIVATE_TERMS` and may appear in no other prompt. Prompts must stay capability-neutral and must not hint at a pitfall (a test enforces a whole-word
 deny-list). `tests/test_task_proofs.py` runs every `slayer_query` and `naive_sql` on the built dataset. Then
 regenerate and commit the truth snapshot:
 

@@ -1,5 +1,6 @@
 id: q27-region-tag-set
 covers: [Q27]
+holdout: true
 prompt: >-
   For every region, including any region without customers, show the set of tags its customers carry, as one list of
   distinct tags per region.

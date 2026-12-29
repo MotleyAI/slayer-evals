@@ -2,7 +2,15 @@
 
 from slayer_evals.core.datasets import DATASET_SPECS, DATASETS, Dataset, DatasetSpec
 from slayer_evals.core.errors import error_kind
-from slayer_evals.core.profiles import DEFAULT_PROFILES, PROFILE_SPECS, PROFILES, Profile, ProfileSpec, Surface
+from slayer_evals.core.profiles import (
+    DEFAULT_PROFILES,
+    PROFILE_SPECS,
+    PROFILES,
+    Profile,
+    ProfileSpec,
+    Surface,
+    Toolset,
+)
 from slayer_evals.core.results import (
     AuthMode,
     RunMetadata,
@@ -18,10 +26,15 @@ from slayer_evals.core.table import ParsedResult, ResultWarning, Table
 from slayer_evals.core.task import (
     ALL_ROWS,
     COVERED_ROWS,
+    LOOKUP_ROW,
+    MEMORY_ROW,
     PITFALLS,
+    SUITES,
     UNCOVERED_ROWS,
     Compare,
     Expectation,
+    Lookup,
+    LookupKind,
     Pitfall,
     SafeName,
     Suite,
@@ -49,9 +62,12 @@ __all__ = [
     "DATASETS",
     "DATASET_SPECS",
     "DEFAULT_PROFILES",
+    "LOOKUP_ROW",
+    "MEMORY_ROW",
     "PITFALLS",
     "PROFILES",
     "PROFILE_SPECS",
+    "SUITES",
     "UNCOVERED_ROWS",
     "AgentInput",
     "AgentOutcome",
@@ -62,6 +78,8 @@ __all__ = [
     "DatasetSpec",
     "EndReason",
     "Expectation",
+    "Lookup",
+    "LookupKind",
     "ParsedResult",
     "Pitfall",
     "Profile",
@@ -79,6 +97,7 @@ __all__ = [
     "Table",
     "Task",
     "ToolCall",
+    "Toolset",
     "Trace",
     "TraceFlags",
     "TrialEnv",
